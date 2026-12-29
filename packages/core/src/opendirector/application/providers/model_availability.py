@@ -67,6 +67,9 @@ def requests_for(config, *, inputs=None):
     if kind == 'video' and protocol == 'volcengine':
         return [request('video_generation', profile, '/contents/generations/tasks', 'video')
                 for profile in ('text_to_video', 'image_to_video', 'video_to_video')]
+    if kind == 'video' and protocol == 'xingeapi_video':
+        return [request('video_generation', profile, '/videos', 'video')
+                for profile in ('text_to_video', 'image_to_video', 'video_to_video')]
     if kind == 'video' and protocol == 'vllm_omni':
         profiles = ['text_to_video', 'image_to_video', 'video_to_video']
         # Continuation uses a cached job, not a video upload. Publish its own

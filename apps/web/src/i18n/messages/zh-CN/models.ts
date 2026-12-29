@@ -151,6 +151,9 @@ export const models = {
   "models.protocolOption.comfyuiImage": "本地图片（ComfyUI）",
   "models.protocolOption.comfyuiLocal": "本地 H3（ComfyUI）",
   "models.protocolOption.bigmodelVideo": "智谱 BigModel 视频接口（CogVideoX-3）",
+  "models.protocolOption.xingeapiVideo": "心哥API 视频接口（/videos）",
+  "models.service.xingeapiVideoSummary": "文生视频 / 首尾帧 / 多参考（图、视频、音频）",
+  "models.service.xingeapiVideoReferences": "图片单张最多 20 MB，参考视频 50 MB、音频 15 MB。提示词最多 20,000 字符；选择像素尺寸和 4—15 秒时长。",
   "models.service.bigmodelVideoSummary": "文生视频 / 单图生视频 / 首尾帧",
   "models.service.bigmodelVideoReferences": "PNG 或 JPEG，单张最多 5 MB。提示词最多 512 字符；选择像素尺寸和 5 或 10 秒时长。",
 

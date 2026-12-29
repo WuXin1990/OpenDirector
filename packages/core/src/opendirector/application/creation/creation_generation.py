@@ -364,6 +364,9 @@ class CreationGeneration(GenerationRuntime):
             if params.get('draft'):
                 params['connectionId'] = draft_connection(config)
             return params
+        if spec.kind == 'video' and config['protocol'] == 'xingeapi_video':
+            from opendirector.domain.providers import xingeapi
+            return xingeapi.parameters(config, intent)
         if spec.kind == 'video' and config['protocol'] == 'bigmodel_video':
             from opendirector.domain.providers.bigmodel_video import cogvideo_parameters
             return {**cogvideo_parameters(config, intent), 'watermark': not self.settings.get()['removeWatermark']}

@@ -27,6 +27,7 @@ const protocolLabels: Record<string, MessageKey> = {
   sandai_magi: "models.protocolOption.sandMagi",
   opendev_magi: "models.protocolOption.opendevMagi",
   bigmodel_video: "models.protocolOption.bigmodelVideo",
+  xingeapi_video: "models.protocolOption.xingeapiVideo",
   volcengine: "models.protocolOption.volcengine",
   vllm_omni_segmentation: "models.protocolOption.segmentation",
   vllm_omni_depth: "models.protocolOption.depth",

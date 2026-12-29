@@ -168,6 +168,16 @@ def _adapter_rules(config):
         # a score for music generation and never generates audio itself.
         rules.update(profile='vllm-omni-score', allowedKinds=[], maxImages=0)
         return rules
+    if kind == 'video' and config.get('protocol') == 'xingeapi_video':
+        from .providers import xingeapi
+        xingeapi.validate_outputs(config.get('videoCapabilities'))
+        rules.update(profile=xingeapi.PROFILE, allowedKinds=['text', 'image', 'video', 'audio'],
+                     maxImages=xingeapi.MAX_IMAGES, maxVideos=xingeapi.MAX_VIDEOS, maxAudios=xingeapi.MAX_AUDIOS,
+                     imageBytes=xingeapi.IMAGE_BYTES, videoBytes=xingeapi.VIDEO_BYTES, audioBytes=xingeapi.AUDIO_BYTES,
+                     requestBytes=xingeapi.REQUEST_BYTES, maxPromptCharacters=xingeapi.PROMPT_LIMIT,
+                     videoModes=['first_frame', 'reference'], frameRoles=['first_frame', 'last_frame'],
+                     audioReferenceStandalone=True, generateAudioOptions=[True, False], aspectRatios=[])
+        return rules
     if kind == 'video' and config.get('protocol') == 'bigmodel_video':
         from .providers.bigmodel_video import cogvideo_capabilities
         cogvideo_capabilities(model)

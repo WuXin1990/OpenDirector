@@ -7,6 +7,7 @@ import { BAILIAN_CANONICAL_PATTERN, BAILIAN_DEFAULT_URL, BAILIAN_WORKSPACE_PATTE
 /** Preset labels are product copy; ids, protocols and URLs stay stable. */
 const EN_NAMES: Record<string, string> = {
   "智谱 BigModel 视频": "Zhipu BigModel video",
+  "心哥API": "XinGe API",
   "OpenAI 兼容": "OpenAI compatible",
   "MiniMax（中国站）": "MiniMax (China)",
   "MiniMax（国际站）": "MiniMax (Global)",
@@ -94,6 +95,19 @@ export interface ProviderPreset {
 }
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
+  {
+    // The owner gateway: one key covers chat, image and video models;
+    // model names come from /models discovery, never a hard-coded list.
+    id: "xingeapi",
+    name: "心哥API",
+    logoOrganization: "XinGeAPI",
+    kinds: ["agent", "image", "video"],
+    url: "https://xingeapi.traesite.cn/v1",
+    protocol: "openai",
+    protocolsByKind: { video: "xingeapi_video" },
+    connectionType: "api",
+    authMode: "bearer",
+  },
   {
     id: "higgsfield-open",
     logoOrganization: "Higgsfield",
@@ -679,11 +693,37 @@ export function randomModelChoice(
   return models[index];
 }
 
+/** Name-based kind guess for the XinGeAPI gateway catalog, which mixes
+ * chat, image and video models in one /models list. Only a pre-selection
+ * hint: every discovered model stays listed and manually selectable. */
+export function xingeModelKindGuess(modelId: string): "agent" | "image" | "video" {
+  const name = modelId.toLowerCase();
+  if (name.includes("image")) return "image";
+  if (/seedance|h3|wan|kling|video|cogvideo|happyhorse|veo|sora/.test(name)) return "video";
+  return "agent";
+}
+
+export function sortDiscoveredForKind(
+  kind: ModelKind,
+  discovered: readonly string[],
+): string[] {
+  return [...discovered].sort((a, b) => {
+    const rank = (id: string) => (xingeModelKindGuess(id) === kind ? 0 : 1);
+    return rank(a) - rank(b);
+  });
+}
+
 export function discoveredModelSelection(
   protocol: ModelConfigInput["protocol"],
   selectedModels: readonly string[],
   discovered: readonly string[],
+  kind?: ModelKind,
+  presetId?: string,
 ): string[] {
+  if (presetId === "xingeapi" && kind) {
+    const matched = discovered.filter((id) => xingeModelKindGuess(id) === kind);
+    if (matched.length > 0) return matched;
+  }
   if (protocol === "openrouter") {
     const matched = selectedModels.filter((id) => discovered.includes(id));
     if (matched.length > 0) return matched;

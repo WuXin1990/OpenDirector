@@ -153,6 +153,9 @@ async def read_service_models(config, transport=None):
         if not isinstance(models, list) or any(not isinstance(item, dict) or not isinstance(item.get('id'), str)
                                                or not item['id'].strip() or len(item['id']) > 200 for item in models):
             raise ProjectError('服务返回的模型列表格式无效。')
+        if config.get('protocol') == 'xingeapi_video':
+            from opendirector.domain.providers import xingeapi
+            return [{**item, 'videoCapabilities': xingeapi.capabilities()} for item in models]
         if is_openrouter and config.get('kind') == 'video':
             return [{**item, 'videoCapabilities': openrouter.capabilities_from_catalog(item)} for item in models]
         return models

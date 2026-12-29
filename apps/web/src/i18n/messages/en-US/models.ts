@@ -153,6 +153,9 @@ export const models = {
   "models.service.urlPlaceholder": "Enter your service's API base URL",
   "models.service.modelPlaceholder": "Enter the model ID from your service",
   "models.protocolOption.bigmodelVideo": "Zhipu BigModel video API (CogVideoX-3)",
+  "models.protocolOption.xingeapiVideo": "XinGe API video API (/videos)",
+  "models.service.xingeapiVideoSummary": "Text-to-video / first-last frames / multi-reference (image, video, audio)",
+  "models.service.xingeapiVideoReferences": "Images up to 20 MB each, reference videos 50 MB, audio 15 MB. Prompts allow 20,000 characters. Choose a pixel size and a 4-15 second duration.",
   "models.service.bigmodelVideoSummary": "Text-to-video / single image / first-last frames",
   "models.service.bigmodelVideoReferences": "PNG or JPEG, up to 5 MB each. Prompts allow 512 characters. Choose a pixel size and a 5- or 10-second duration.",
 

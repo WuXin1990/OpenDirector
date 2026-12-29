@@ -111,6 +111,7 @@ export interface ModelConfig {
     | "kling_video"
     | "runninghub"
     | "bigmodel_video"
+    | "xingeapi_video"
     | "vllm_omni"
     | "vllm_omni_segmentation"
     | "vllm_omni_music"

@@ -58,6 +58,7 @@ export function ModelCapabilityCard({
     "runninghub",
     "kling_video",
     "bigmodel_video",
+    "xingeapi_video",
     "higgsfield_open",
     "sandai_magi",
     "opendev_magi",
@@ -175,7 +176,9 @@ export function ModelCapabilityCard({
     <div className="cw-model-capability-facts">
       <span>
         {t(
-          connection.protocol === "bigmodel_video"
+          connection.protocol === "xingeapi_video"
+            ? "models.service.xingeapiVideoSummary"
+            : connection.protocol === "bigmodel_video"
             ? "models.service.bigmodelVideoSummary"
             : connection.protocol === "sandai_magi"
               ? "models.service.sandMagiSummary"
@@ -219,7 +222,9 @@ export function ModelCapabilityCard({
       )}
       <small>
         {t(
-          connection.protocol === "bigmodel_video"
+          connection.protocol === "xingeapi_video"
+            ? "models.service.xingeapiVideoReferences"
+            : connection.protocol === "bigmodel_video"
             ? "models.service.bigmodelVideoReferences"
             : connection.protocol === "sandai_magi"
               ? "models.service.sandMagiReferences"

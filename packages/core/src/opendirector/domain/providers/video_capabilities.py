@@ -10,7 +10,7 @@ from opendirector.domain.providers.minimax_models import MINIMAX_MODELS, minimax
 from opendirector.domain.providers.kling_models import kling_capabilities
 from opendirector.domain.providers.bigmodel_video import cogvideo_capabilities, validate_cogvideo_outputs
 from opendirector.domain.providers.higgsfield import magi2_capabilities, validate_outputs as validate_magi2_outputs
-from opendirector.domain.providers import higgsfield, opendev_magi, openrouter, runninghub_models
+from opendirector.domain.providers import higgsfield, opendev_magi, openrouter, runninghub_models, xingeapi
 
 VideoAdapter = Literal['auto', 'fasth3', 'fasth3_dual', 'minimax_h3', 'standard']
 Second = Annotated[StrictInt, Field(ge=1, le=60)]
@@ -91,6 +91,8 @@ def preset_capabilities(profile, model=''):
         return magi2_capabilities()
     if profile == 'bigmodel-cogvideox-3':
         return cogvideo_capabilities(model)
+    if profile == xingeapi.PROFILE:
+        return xingeapi.capabilities()
     if profile == 'happywan':
         from opendirector.domain.providers.happywan import capabilities
         return capabilities(model)
@@ -158,6 +160,8 @@ def capability_fields(config, rules):
         openrouter.validate_video_outputs(capabilities)
     if rules['profile'] == 'bigmodel-cogvideox-3':
         validate_cogvideo_outputs(capabilities)
+    if rules['profile'] == xingeapi.PROFILE:
+        xingeapi.validate_outputs(capabilities)
     if rules['profile'] == 'kling-official':
         validate_kling_outputs(capabilities, config['modelId'])
     if rules['profile'] in (higgsfield.KLING_PROFILE, higgsfield.MUSE_PROFILE):
@@ -204,6 +208,9 @@ def check_video_config(kind, protocol, adapter, capabilities, model_id=None):
             return capabilities
         if protocol == 'bigmodel_video':
             validate_cogvideo_outputs(capabilities)
+            return capabilities
+        if protocol == xingeapi.PROTOCOL:
+            xingeapi.validate_outputs(capabilities)
             return capabilities
         if protocol == 'higgsfield_open':
             higgsfield.validate_outputs(capabilities, model_id)

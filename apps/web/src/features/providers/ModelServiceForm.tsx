@@ -35,6 +35,7 @@ import {
   providerNameForBailian,
   providerPresetFor,
   randomModelChoice,
+  sortDiscoveredForKind,
 } from "./providerPresets";
 import { bailianBaseUrl, bailianCanonicalRegion, bailianUrlRegion, isBailianProtocol } from "../canvas/bailianWorkspace";
 import { CanvasIcon } from "../canvas/CanvasIcon";
@@ -93,10 +94,13 @@ export function ModelServiceForm({
 }) {
   const t = useT();
   const connectionFieldId = useId();
-  const defaultPresetId = kind === "agent" ? "custom"
-    : capability === "lyrics_to_music" ? "vllm-omni-music"
-      : kind === "audio" ? "vllm-omni-speech" : "vllm-omni-" + kind;
-  const defaultProtocol = PROVIDER_PRESETS.find((item) => item.id === defaultPresetId)?.protocol ?? "openai";
+  // Chat, image and video default to the owner's XinGeAPI gateway preset;
+  // audio keeps the self-hosted speech default (the gateway has no TTS yet).
+  const defaultPresetId = kind === "audio"
+    ? capability === "lyrics_to_music" ? "vllm-omni-music" : "vllm-omni-speech"
+    : "xingeapi";
+  const defaultPreset = PROVIDER_PRESETS.find((item) => item.id === defaultPresetId);
+  const defaultProtocol = defaultPreset ? presetProtocol(defaultPreset, kind) : "openai";
   const [connection, setConnection] = useState(existing);
   const [presetId, setPresetId] = useState(
     existing ? providerPresetFor(existing) : defaultPresetId,
@@ -109,16 +113,16 @@ export function ModelServiceForm({
   const [modelErrors, setModelErrors] = useState<Record<string, string>>({});
   const { value, inputUrl, workspace, bailianValid, patchConnection, resetConnection } = useConnectionDraft({
     kind,
-    url: existing?.url ?? "",
+    url: existing?.url ?? defaultPreset?.url ?? "",
     modelId: existing?.modelId ?? "",
     apiKey: "",
-    connectionType: existing?.connectionType ?? "self_hosted",
+    connectionType: existing?.connectionType ?? defaultPreset?.connectionType ?? "self_hosted",
     capabilityAutoCheck: existing?.capabilityAutoCheck,
     protocol:
       existing && isSegmentationModel(existing)
         ? "vllm_omni_segmentation"
         : (existing?.protocol ?? defaultProtocol),
-    authMode: existing?.authMode ?? "none",
+    authMode: existing?.authMode ?? defaultPreset?.authMode ?? "none",
     proxyMode: existing ? (existing.proxyMode ?? "system") : "direct",
     videoAdapter: existing?.videoAdapter ?? "auto",
     inputModalities:
@@ -343,9 +347,12 @@ export function ModelServiceForm({
     setDiscovering(true);
     setDiscoveryError("");
     try {
-      const models = mediaPresetModels
+      const fetched = mediaPresetModels
         ? [...mediaPresetModels]
         : await loadServiceModels(value, connection);
+      const models = presetId === "xingeapi" && !mediaPresetModels
+        ? sortDiscoveredForKind(kind, fetched)
+        : fetched;
       if (discoveryKeyRef.current !== targetKey) return;
       setModelIds(models);
       setDiscoveredFor(mediaPresetModels ? null : targetKey);
@@ -365,7 +372,7 @@ export function ModelServiceForm({
         models.length <= 200
       ) {
         setSelectedModels(
-          discoveredModelSelection(value.protocol, selectedModels, models),
+          discoveredModelSelection(value.protocol, selectedModels, models, kind, presetId),
         );
       }
       setLoaded(true);
@@ -853,7 +860,7 @@ export function ModelServiceForm({
             </fieldset>
           </details>
         )}
-        {["minimax_video_v2", "kling_video", "runninghub", "bigmodel_video"].includes(value.protocol) && (
+        {["minimax_video_v2", "kling_video", "runninghub", "bigmodel_video", "xingeapi_video"].includes(value.protocol) && (
           <p className="cw-model-note">{t("models.service.minimaxNote")}</p>
         )}
         {value.protocol === "higgsfield_open" && (

@@ -12,6 +12,8 @@ import {
   providerPresetFor,
   randomModelChoice,
   servicePreset,
+  sortDiscoveredForKind,
+  xingeModelKindGuess,
   needsObjectStorage,
 } from "../../../apps/web/src/features/providers/providerPresets.ts";
 import { PROTOCOL_OPTIONS, protocolLabel } from "../../../apps/web/src/features/canvas/modelProtocols.ts";
@@ -77,9 +79,9 @@ test("Provider Presets — BigModel video uses its native endpoint and preserves
       }
     } finally { setActiveLocale(previous); }
   }
-  // OpenAI compatible remains first in the image provider dropdown
+  // XinGeAPI is first in the image provider dropdown (owner gateway default)
   {
-    assert.equal(providerOptions("image")[0]?.id, "custom");
+    assert.equal(providerOptions("image")[0]?.id, "xingeapi");
   }
   // OpenDev video presets preserve MAGI-2, Seedance, and native Ark connections
   {
@@ -1593,4 +1595,50 @@ test("Seedance 2.6 uses standard Ark and checks the edit source before submissio
   assert.equal(backendBlocker({ ...settings, seedance }, [], [ark]), null);
   const other = config("video", "other");
   assert.equal(serviceGenerationSettings(settings, other, [], true).seedance, undefined);
+});
+
+test("XinGeAPI preset covers chat, image and video with per-kind protocols", () => {
+  const preset = PROVIDER_PRESETS.find((item) => item.id === "xingeapi")!;
+  assert.ok(preset);
+  assert.deepEqual(preset.kinds, ["agent", "image", "video"]);
+  assert.equal(preset.url, "https://xingeapi.traesite.cn/v1");
+  assert.equal(preset.authMode, "bearer");
+  assert.equal(presetProtocol(preset, "agent"), "openai");
+  assert.equal(presetProtocol(preset, "image"), "openai");
+  assert.equal(presetProtocol(preset, "video"), "xingeapi_video");
+  assert.equal(preset.modelsByKind, undefined);
+  const previous = getActiveLocale();
+  try {
+    for (const [locale, name] of [["zh-CN", "心哥API"], ["en-US", "XinGe API"]] as const) {
+      setActiveLocale(locale);
+      for (const kind of ["agent", "image", "video"] as const) {
+        assert.equal(providerOptions(kind)[0]?.id, "xingeapi");
+        assert.equal(providerOptions(kind)[0]?.name, name);
+      }
+      assert.ok(!providerOptions("audio").some((item) => item.id === "xingeapi"));
+    }
+  } finally { setActiveLocale(previous); }
+  for (const [kind, protocol] of [["agent", "openai"], ["image", "openai"], ["video", "xingeapi_video"]] as const) {
+    const model: ModelConfig = { id: "saved", kind, modelId: "m", url: preset.url + "/", protocol,
+      connectionType: "api", authMode: "bearer",
+      inputRules: { profile: "", allowedKinds: [], maxImages: 0, maxVideos: 0, maxAudios: 0, videoModes: [] } };
+    assert.equal(providerPresetFor(model), "xingeapi");
+  }
+  assert.equal(protocolLabel("video", "xingeapi_video"), "models.protocolOption.xingeapiVideo");
+});
+
+test("XinGeAPI discovered models pre-group by name and pre-select per kind", () => {
+  assert.equal(xingeModelKindGuess("gpt-image-2"), "image");
+  assert.equal(xingeModelKindGuess("seedance-2.0"), "video");
+  assert.equal(xingeModelKindGuess("minimax-h3"), "video");
+  assert.equal(xingeModelKindGuess("gpt-5.5"), "agent");
+  const discovered = ["gpt-5.5", "seedance-2.0", "gpt-image-2", "claude-sonnet"];
+  assert.deepEqual(sortDiscoveredForKind("video", discovered),
+    ["seedance-2.0", "gpt-5.5", "gpt-image-2", "claude-sonnet"]);
+  assert.deepEqual(discoveredModelSelection("openai", [], discovered, "image", "xingeapi"), ["gpt-image-2"]);
+  assert.deepEqual(discoveredModelSelection("xingeapi_video", [], discovered, "video", "xingeapi"), ["seedance-2.0"]);
+  assert.deepEqual(discoveredModelSelection("openai", [], discovered, "agent", "xingeapi"),
+    ["gpt-5.5", "claude-sonnet"]);
+  // Other presets keep the select-all discovery behavior.
+  assert.deepEqual(discoveredModelSelection("openai", [], discovered, "image", "custom"), discovered);
 });

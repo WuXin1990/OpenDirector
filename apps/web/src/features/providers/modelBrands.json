@@ -220,6 +220,11 @@
       "org": "OpenRouter",
       "name": "OpenRouter",
       "badge": "OR"
+    },
+    {
+      "org": "XinGeAPI",
+      "name": "XinGe API",
+      "badge": "XG"
     }
   ]
 }

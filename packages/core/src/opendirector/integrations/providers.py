@@ -29,6 +29,7 @@ from opendirector.integrations.higgsfield_open import HiggsfieldOpenGeneration
 from opendirector.integrations.opendev_magi import OpenDevMagiGeneration, SandMagiGeneration
 from opendirector.integrations.bigmodel_video import BigModelVideoGeneration
 from opendirector.integrations.openrouter import OpenRouterGeneration
+from opendirector.integrations.xingeapi_video import XinGeApiVideoGeneration
 from opendirector.integrations.vllm_omni import VllmOmniGeneration, download_omni_video, _continuation_failure, _missing_latents, _upload, continuation_rejection, timeline_guide_parts, reference_upload
 from opendirector.integrations.fasth3 import generation_fields as fasth3_generation_fields
 from opendirector.integrations.comfyui import (
@@ -68,6 +69,7 @@ class GenerationProviders(VolcengineGeneration):
         self.minimax_video = MinimaxVideoGeneration(store, transport, poll_interval, retry_delays)
         self.bigmodel_video = BigModelVideoGeneration(store, transport, poll_interval, retry_delays)
         self.openrouter = OpenRouterGeneration(store, transport, poll_interval, retry_delays)
+        self.xingeapi_video = XinGeApiVideoGeneration(store, transport, poll_interval, retry_delays)
         self.happywan_video = HappyWanVideoGeneration(store, transport, retry_delays=retry_delays)
         self.runninghub = RunningHubGeneration(store, transport, poll_interval, retry_delays)
         self.kling_video = KlingVideoGeneration(store, transport, poll_interval, retry_delays)
@@ -109,6 +111,8 @@ class GenerationProviders(VolcengineGeneration):
             return self.higgsfield_open
         if config and config.get('protocol') == 'bigmodel_video':
             return self.bigmodel_video
+        if config and config.get('protocol') == 'xingeapi_video':
+            return self.xingeapi_video
         if config and config.get('protocol') == 'runninghub':
             return self.runninghub
         if config and config.get('protocol') == 'kling_video':
