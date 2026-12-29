@@ -287,6 +287,39 @@ jobs:
           Copy-Item $portable.FullName release-assets
           $hash = (Get-FileHash -Algorithm SHA256 $portable.FullName).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText((Join-Path (Get-Location) "release-assets/$name.sha256"), "$hash  $name`n")
+          # Folder form (main distribution): unzip once, double-click
+          # 心哥导演台.exe inside. No per-launch self-extraction, data/
+          # beside the exe via execPath. Zip the pristine unpacked layout
+          # (afterPack already merged the film runtime), then smoke a copy.
+          $folderName = "XinGeDirector-v$env:DESKTOP_VERSION-win-${{ matrix.arch }}-folder"
+          $folderZip = Join-Path (Get-Location) "release-assets/$folderName.zip"
+          Compress-Archive -Path (Join-Path $unpacked.FullName '*') -DestinationPath $folderZip
+          $zipHash = (Get-FileHash -Algorithm SHA256 $folderZip).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$folderZip.sha256", "$zipHash  $folderName.zip`n")
+          $folderDir = Join-Path $env:RUNNER_TEMP 'XinGeDirector-folder'
+          Expand-Archive -Path $folderZip -DestinationPath $folderDir
+          $folderExe = Join-Path $folderDir '心哥导演台.exe'
+          if (-not (Test-Path $folderExe)) { throw 'Folder form exe missing after unzip' }
+          if (-not (Test-Path (Join-Path $folderDir 'resources/film/node_modules/openfilm/studio/server/main.mjs'))) {
+            throw 'Folder form film runtime missing after unzip'
+          }
+          $env:OPENDIRECTOR_DESKTOP_SMOKE_BASIC = '1'
+          Remove-Item Env:OPENDIRECTOR_DESKTOP_DATA -ErrorAction SilentlyContinue
+          $fstdout = Join-Path $env:RUNNER_TEMP 'folder-smoke-stdout.log'
+          $fstderr = Join-Path $env:RUNNER_TEMP 'folder-smoke-stderr.log'
+          $frun = Start-Process -FilePath $folderExe -ArgumentList '--smoke' -PassThru `
+            -WorkingDirectory $folderDir `
+            -RedirectStandardOutput $fstdout -RedirectStandardError $fstderr
+          $ftimedOut = -not $frun.WaitForExit(240000)
+          if ($ftimedOut) { $frun.Kill() }
+          if ($ftimedOut -or $frun.ExitCode -ne 0) {
+            if (Test-Path $fstdout) { Get-Content $fstdout }
+            if (Test-Path $fstderr) { Get-Content $fstderr }
+            throw "Folder form smoke failed: $($frun.ExitCode)"
+          }
+          if (-not (Test-Path (Join-Path $folderDir 'data'))) {
+            throw 'Folder form data folder was not created beside the exe'
+          }
       # The DSH uninstall/reinstall retention check exercised the NSIS
       # installer form (/S /D= silent install, registered install). The
       # portable exe is the shipping form now: no installation, data beside
