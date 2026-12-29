@@ -23,7 +23,7 @@
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "org.opendirector.desktop",
+    "appId": "cn.xinge.director",
     "productName": "心哥导演台",
     "asar": true,
     "directories": {

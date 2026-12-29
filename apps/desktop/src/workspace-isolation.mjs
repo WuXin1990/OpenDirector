@@ -1,0 +1,100 @@
+// 心哥导演台 must not share a workspace with a separately installed
+// OpenDirector: both default to ~/.opendirector and read the same
+// project-location preference, so whichever runs second hits the first
+// one's catalog database and locks. The desktop shell therefore points the
+// Host at its own data directory (OPENDIRECTOR_DESKTOP_DATA=userData, so the
+// workspace is userData/workspace — beside the exe for the portable build)
+// and, on first run, copies existing projects and model settings over from
+// the legacy shared workspace. The legacy copy is never modified or deleted.
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+export const IMPORT_MARKER = '.xingedirector-imported.json';
+
+// Files that must not be copied: the catalog database and locks belong to
+// whichever instance is running the legacy workspace (the catalog only holds
+// sessions/fences and is recreated), and local-inference can hold gigabytes
+// of downloaded model weights.
+const SKIP_NAMES = new Set(['local-inference']);
+const skipEntry = name => SKIP_NAMES.has(name)
+  || name.endsWith('.lock')
+  || name.startsWith('catalog.sqlite3');
+
+export function legacyPreferenceDir({ platform = process.platform, env = process.env, home = homedir() } = {}) {
+  if (platform === 'darwin') return join(home, 'Library', 'Application Support', 'OpenDirector');
+  if (platform === 'win32') return join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'OpenDirector');
+  return join(env.XDG_CONFIG_HOME || join(home, '.config'), 'OpenDirector');
+}
+
+// Where the shared/legacy workspace lives: the project-location preference a
+// separately installed OpenDirector may have written, else ~/.opendirector.
+export function legacyWorkspace({ platform = process.platform, env = process.env, home = homedir() } = {}) {
+  try {
+    const raw = readFileSync(join(legacyPreferenceDir({ platform, env, home }), 'project-location.json'), 'utf8');
+    const value = JSON.parse(raw);
+    const root = typeof value === 'string' ? value : value?.initialize;
+    if (typeof root === 'string' && root) return resolve(root);
+  } catch { /* no preference: fall through to the default */ }
+  return join(home, '.opendirector');
+}
+
+function hasEntries(dir) {
+  try { return readdirSync(dir).length > 0; } catch { return false; }
+}
+
+function copyTree(source, target) {
+  cpSync(source, target, {
+    recursive: true,
+    force: false, // never overwrite what the new workspace already has
+    errorOnExist: false,
+    dereference: false,
+    filter: path => !skipEntry(path.split(/[\\/]/).at(-1)),
+  });
+}
+
+// Copy projects + model/app settings from the legacy workspace into the
+// isolated one, once. Returns a small report for logging; never throws.
+export function importLegacyWorkspace({ workspace, legacy, log = () => {} }) {
+  const report = { imported: false, source: legacy, workspace };
+  try {
+    if (!legacy || resolve(legacy) === resolve(workspace)) return report;
+    if (existsSync(join(workspace, IMPORT_MARKER))) return report;
+    const legacyProjects = join(legacy, 'projects');
+    const legacyState = join(legacy, '.opendirector');
+    if (!hasEntries(legacyProjects) && !existsSync(join(legacyState, 'models.json'))) {
+      // Nothing to bring over; still mark so we do not rescan every launch.
+      mkdirSync(workspace, { recursive: true });
+      writeFileSync(join(workspace, IMPORT_MARKER), JSON.stringify({ source: legacy, importedAt: new Date().toISOString(), empty: true }));
+      return report;
+    }
+    mkdirSync(workspace, { recursive: true });
+    if (hasEntries(legacyProjects)) copyTree(legacyProjects, join(workspace, 'projects'));
+    if (existsSync(legacyState)) copyTree(legacyState, join(workspace, '.opendirector'));
+    writeFileSync(join(workspace, IMPORT_MARKER), JSON.stringify({ source: legacy, importedAt: new Date().toISOString() }));
+    report.imported = true;
+    log(`Imported existing projects from ${legacy} into ${workspace} (original left untouched)\n`);
+  } catch (error) {
+    // A failed import must not block startup; no marker is written, so the
+    // next launch retries and only fills in what is still missing.
+    log(`Legacy workspace import failed, starting with the isolated workspace: ${error.message}\n`);
+    report.error = error.message;
+  }
+  return report;
+}
+
+// Host environment for the isolated workspace. Inherited OPENDIRECTOR_ROOT /
+// OPENDIRECTOR_PROJECT_HOME would override the isolation in the Host, so
+// they are dropped (and logged) rather than silently re-sharing the legacy
+// workspace.
+export function isolatedHostEnv(env, userData, log = () => {}) {
+  const result = { ...env };
+  for (const key of ['OPENDIRECTOR_ROOT', 'OPENDIRECTOR_PROJECT_HOME']) {
+    if (result[key]) {
+      log(`Ignoring inherited ${key} so 心哥导演台 keeps its own workspace\n`);
+      delete result[key];
+    }
+  }
+  result.OPENDIRECTOR_DESKTOP_DATA = userData;
+  return result;
+}

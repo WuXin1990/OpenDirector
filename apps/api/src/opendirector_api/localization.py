@@ -529,7 +529,7 @@ ENGLISH_BY_CODE = {
     "source_format": "Choose an image, audio or video file that matches the target.",
     "content_changed": "The original has changed. Confirm replacement before using the new content.",
     "import_closed": "This action is no longer available for this import. Check its current status.",
-    "catalog_storage_error": "Project catalog database error. Check directory permissions, disk space, and file locks; existing project data will not be removed.",
+    "catalog_storage_error": "Project catalog database error: another OpenDirector instance may be using the same project directory — close it and reconnect; also check directory permissions and disk space. Existing project data will not be removed.",
     "capability_unsupported": "This capability is not supported yet.",
     "tool_adapter_conflict": "The saved model adapter does not support this capability. Check the adapter in Settings.",
     "tool_connection_invalid": "Choose a compatible saved service or enter a new service URL.",

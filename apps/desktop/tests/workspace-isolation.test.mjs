@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { IMPORT_MARKER, importLegacyWorkspace, isolatedHostEnv, legacyWorkspace } from '../src/workspace-isolation.mjs';
+
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'xinge-isolation-'));
+  const legacy = join(root, 'legacy');
+  mkdirSync(join(legacy, 'projects', 'ep01'), { recursive: true });
+  writeFileSync(join(legacy, 'projects', 'ep01', 'project.json'), '{"title":"EP01"}');
+  mkdirSync(join(legacy, '.opendirector', 'local-inference'), { recursive: true });
+  writeFileSync(join(legacy, '.opendirector', 'models.json'), '{"models":[]}');
+  writeFileSync(join(legacy, '.opendirector', 'catalog.sqlite3'), 'db');
+  writeFileSync(join(legacy, '.opendirector', 'catalog.lock'), '');
+  writeFileSync(join(legacy, '.opendirector', 'local-inference', 'weights.bin'), 'big');
+  return { root, legacy, workspace: join(root, 'data', 'workspace') };
+}
+
+test('first run copies projects and model settings, skips catalog/locks/weights, keeps legacy', () => {
+  const { legacy, workspace } = fixture();
+  const report = importLegacyWorkspace({ workspace, legacy });
+  assert.equal(report.imported, true);
+  assert.equal(readFileSync(join(workspace, 'projects', 'ep01', 'project.json'), 'utf8'), '{"title":"EP01"}');
+  assert.equal(existsSync(join(workspace, '.opendirector', 'models.json')), true);
+  assert.equal(existsSync(join(workspace, '.opendirector', 'catalog.sqlite3')), false);
+  assert.equal(existsSync(join(workspace, '.opendirector', 'catalog.lock')), false);
+  assert.equal(existsSync(join(workspace, '.opendirector', 'local-inference')), false);
+  assert.equal(existsSync(join(legacy, 'projects', 'ep01', 'project.json')), true);
+  assert.equal(existsSync(join(workspace, IMPORT_MARKER)), true);
+  // Second run is a no-op even if legacy gains new projects.
+  mkdirSync(join(legacy, 'projects', 'ep02'), { recursive: true });
+  assert.equal(importLegacyWorkspace({ workspace, legacy }).imported, false);
+  assert.equal(existsSync(join(workspace, 'projects', 'ep02')), false);
+});
+
+test('empty legacy marks imported without copying', () => {
+  const root = mkdtempSync(join(tmpdir(), 'xinge-isolation-'));
+  const workspace = join(root, 'workspace');
+  const report = importLegacyWorkspace({ workspace, legacy: join(root, 'missing') });
+  assert.equal(report.imported, false);
+  assert.equal(existsSync(join(workspace, IMPORT_MARKER)), true);
+});
+
+test('legacy workspace follows project-location preference, else ~/.opendirector', () => {
+  const home = mkdtempSync(join(tmpdir(), 'xinge-home-'));
+  assert.equal(legacyWorkspace({ platform: 'win32', env: { APPDATA: join(home, 'Roaming') }, home }),
+    join(home, '.opendirector'));
+  const pref = join(home, 'Roaming', 'OpenDirector');
+  mkdirSync(pref, { recursive: true });
+  writeFileSync(join(pref, 'project-location.json'), JSON.stringify('F:\\OpenDirector\\workspace'));
+  assert.ok(legacyWorkspace({ platform: 'win32', env: { APPDATA: join(home, 'Roaming') }, home })
+    .endsWith('OpenDirector\\workspace'));
+});
+
+test('host env isolates data dir and drops inherited workspace overrides', () => {
+  const env = isolatedHostEnv(
+    { OPENDIRECTOR_ROOT: 'F:\\OpenDirector', OPENDIRECTOR_PROJECT_HOME: 'F:\\x', PATH: 'p' },
+    'C:\\data');
+  assert.equal(env.OPENDIRECTOR_DESKTOP_DATA, 'C:\\data');
+  assert.equal('OPENDIRECTOR_ROOT' in env, false);
+  assert.equal('OPENDIRECTOR_PROJECT_HOME' in env, false);
+  assert.equal(env.PATH, 'p');
+});

@@ -17,6 +17,7 @@ import { showCommandGuide } from './command-guide.mjs';
 import { permissionGranted } from './permissions.mjs';
 import { buildFilmOpenUrl, directorReturnLinkFromArgv, landFilmProject, receiveReturnedFilm } from './xingefilm-bridge.mjs';
 import { createFilmStudio, filmRuntimeDiagnosis, prepareFilmReturn } from './film-studio.mjs';
+import { importLegacyWorkspace, isolatedHostEnv, legacyWorkspace } from './workspace-isolation.mjs';
 
 app.setName('心哥导演台');
 const desktopChrome = ['darwin', 'win32'].includes(process.platform);
@@ -27,8 +28,9 @@ const isolated = process.env.OPENDIRECTOR_DESKTOP_DATA;
 // Portable single-file exe: data lives beside the exe (data/, holding both
 // the director userData and film-studio/) so the whole app is one folder the
 // user can move. When that folder is not writable, fall back to AppData.
-// Installed builds keep the legacy OpenDirector userData directory so
-// existing locale, logs, update state and migration preferences survive.
+// Installed builds use their own XinGeDirector userData directory so a
+// separately installed OpenDirector cannot share the single-instance lock,
+// logs or workspace with 心哥导演台.
 const portableDir = process.env.PORTABLE_EXECUTABLE_DIR;
 let portableData = null;
 if (!isolated && portableDir) {
@@ -38,7 +40,7 @@ if (!isolated && portableDir) {
     writeFileSync(join(portableData, '.write-test'), '');
   } catch { portableData = null; }
 }
-app.setPath('userData', isolated ?? portableData ?? join(app.getPath('appData'), 'OpenDirector'));
+app.setPath('userData', isolated ?? portableData ?? join(app.getPath('appData'), 'XinGeDirector'));
 protocol.registerSchemesAsPrivileged([{ scheme: 'opendirector', privileges: {
   standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true,
 } }]);
@@ -85,7 +87,10 @@ if (portableDir && !portableData && !isolated) {
 const logFile = join(logs, 'desktop.log');
 const log = createWriteStream(logFile, { flags: 'a', mode: 0o600 });
 try { locale = localeFor(readFileSync(join(userData, 'locale'), 'utf8')); }
-catch (error) { if (error.code !== 'ENOENT') log.write(`Locale read failed: ${error.message}\n`); }
+catch (error) {
+  if (error.code !== 'ENOENT') log.write(`Locale read failed: ${error.message}\n`);
+  else try { locale = localeFor(readFileSync(join(app.getPath('appData'), 'OpenDirector', 'locale'), 'utf8')); } catch {}
+}
 
 try { migrationDeferred = readFileSync(deferredMigration, 'utf8') === 'true'; }
 catch (error) { if (error.code !== 'ENOENT') log.write('Legacy migration preference could not be read\n'); }
@@ -464,7 +469,13 @@ async function start() {
   const manifest = JSON.parse(readFileSync(join(runtime, 'manifest.json'), 'utf8'));
   if (typeof manifest.python !== 'string' || manifest.python.startsWith('/') || manifest.python.split(/[\\/]/).includes('..')) throw new Error('Invalid runtime Python path');
   if (manifest.version !== 1 || manifest.platform !== process.platform || manifest.arch !== process.arch) throw new Error('Runtime platform does not match this application');
-  const hostEnv = await resolveHostEnv({ runtimeBin: join(runtime, 'bin'), log });
+  const resolvedEnv = await resolveHostEnv({ runtimeBin: join(runtime, 'bin'), log });
+  // Isolated workspace (userData/workspace): never share ~/.opendirector or
+  // the legacy project-location preference with a separate OpenDirector
+  // install. First run copies existing projects/settings over; the original
+  // directory is left untouched.
+  importLegacyWorkspace({ workspace: join(userData, 'workspace'), legacy: legacyWorkspace(), log: m => log.write(m) });
+  const hostEnv = isolatedHostEnv(resolvedEnv, userData, m => log.write(m));
   hostEnv.OPENDIRECTOR_DESKTOP_USER_DATA = userData;
   host = new Host({ python: join(runtime, manifest.python), log,
     env: { ...hostEnv, OPENDIRECTOR_DESKTOP_EXECUTABLE: process.execPath }, updates,

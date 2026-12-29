@@ -346,7 +346,7 @@ def _build_app(store, chat_provider, generation_provider, capability_probe, loca
                 status_code=409,
                 headers={"Retry-After": "1"},
             )
-        chinese = "项目目录数据库操作失败，请检查目录权限、磁盘空间及文件是否被占用；原有项目数据不会自动删除。"
+        chinese = "项目目录数据库操作失败：可能有另一个 OpenDirector 实例正在使用同一项目目录，请先关闭它再点「重新连接」；也请检查目录权限与磁盘空间。原有项目数据不会自动删除。"
         return JSONResponse(
             {
                 "detail": localized_error(
