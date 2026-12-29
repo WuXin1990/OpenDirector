@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { updates } from "../../../apps/web/src/backend/updates.ts";
 
-const base = "https://github.com/ThinkFlowLab/OpenDirector/releases";
-const mac = `${base}/download/v0.1.7/OpenDirector-v0.1.7-mac-arm64-adhoc.dmg`;
-const win = `${base}/download/v0.1.7/OpenDirector-v0.1.7-win-x64-unsigned.exe`;
-const winArm64 = `${base}/download/v0.1.7/OpenDirector-v0.1.7-win-arm64-unsigned.exe`;
+const base = "https://github.com/WuXin1990/OpenDirector/releases";
+const mac = `${base}/download/v0.1.7/XinGeDirector-v0.1.7-mac-arm64-adhoc.dmg`;
+const win = `${base}/download/v0.1.7/XinGeDirector-v0.1.7-win-x64-unsigned.exe`;
+const winArm64 = `${base}/download/v0.1.7/XinGeDirector-v0.1.7-win-arm64-unsigned.exe`;
 const offer = {
   status: "available", compatible: "0.1.7", latest: "0.1.8", installation: "desktop",
   platform: "macOS arm64", upgradeMethod: "download", downloadUrl: mac, releaseUrl: `${base}/tag/v0.1.8`,

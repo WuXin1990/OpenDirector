@@ -103,7 +103,7 @@ export function DesktopSidebar({ open, currentId, switchingStatus, disabled, sea
   }, [open]);
   return <div className="od-desktop-navigation">
     <aside id="od-project-sidebar" className="od-project-sidebar" inert={!open} aria-hidden={!open}>
-      <div className="od-sidebar-brand"><img src={logo} alt=""/>OpenDirector</div>
+      <div className="od-sidebar-brand"><img src={logo} alt=""/>{t("home.brand")}</div>
       <button className="od-sidebar-create" type="button" disabled={disabled} onClick={createProject} aria-keyshortcuts={appHints ? shortcutAriaKeys("new-project") : undefined}>
         <span className="od-sidebar-create-label"><CanvasIcon name="newProject" size={14} />{t("desktop.sidebar.newProject")}</span>
         {appHints && <span className="od-sidebar-create-shortcut" aria-hidden="true"><kbd>{shortcutKeys("new-project")}</kbd></span>}

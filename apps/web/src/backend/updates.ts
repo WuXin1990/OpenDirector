@@ -1,7 +1,7 @@
 import type { DesktopUpdates, UpdateSnapshot } from "../desktop.ts";
 import { json, request } from "./api.ts";
 
-const releases = "https://github.com/ThinkFlowLab/OpenDirector/releases";
+const releases = "https://github.com/WuXin1990/OpenDirector/releases";
 const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 function target(snapshot: UpdateSnapshot | undefined, kind: string, version?: string) {
@@ -14,7 +14,7 @@ function target(snapshot: UpdateSnapshot | undefined, kind: string, version?: st
   const suffix = snapshot.platform === "macOS arm64" ? "mac-arm64-adhoc.dmg"
     : snapshot.platform === "Windows x64" ? "win-x64-unsigned.exe"
     : snapshot.platform === "Windows arm64" ? "win-arm64-unsigned.exe" : null;
-  if (suffix && snapshot.downloadUrl === `${releases}/download/v${version}/OpenDirector-v${version}-${suffix}`) {
+  if (suffix && snapshot.downloadUrl === `${releases}/download/v${version}/XinGeDirector-v${version}-${suffix}`) {
     return snapshot.downloadUrl;
   }
 }

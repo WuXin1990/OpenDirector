@@ -224,7 +224,7 @@ test('Desktop packaging uses the shared OpenDirector logo', async () => {
 
 const runtime = process.env.OPENDIRECTOR_DESKTOP_RUNTIME;
 const executable = process.env.OPENDIRECTOR_DESKTOP_EXECUTABLE ?? (runtime && resolve(runtime, '../..',
-  process.platform === 'darwin' ? 'MacOS/OpenDirector' : process.platform === 'win32' ? 'OpenDirector.exe' : 'opendirector-desktop'));
+  process.platform === 'darwin' ? 'MacOS/心哥导演台' : process.platform === 'win32' ? '心哥导演台.exe' : 'opendirector-desktop'));
 test('Packaged Python serves local web and API, writes discovery file, inspects work and stops on EOF', { skip: !runtime }, async () => {
   const root = resolve(runtime);
   const manifest = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'));

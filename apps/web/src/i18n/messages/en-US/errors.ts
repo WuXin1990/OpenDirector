@@ -596,7 +596,7 @@ export const errors = {
   "errors.export.emptyFile":
     '"{title}" is empty, so the media bundle was not exported.',
   "errors.export.readme":
-    "OpenDirector FCPXML 1.10\nExtract the whole folder, then import project.fcpxml and keep the media relative paths.\nIncludes the original media, clip in/out points, order, speed, volume, mute, and multiple audio tracks; media is not transcoded.\nNLEs that support FCPXML can read it; the exact version and source codec support determine import compatibility. This does not claim direct import into Premiere or native CapCut projects.\nThe receiving application reads the real frame rate, channels, and sample rate; clip boundaries align to whole project frames, while source in-points and speed-change points use microsecond precision.\nFCPXML standard: https://developer.apple.com/documentation/professional-video-applications/creating-fcpxml-documents\n",
+    "XinGe Director FCPXML 1.10\nExtract the whole folder, then import project.fcpxml and keep the media relative paths.\nIncludes the original media, clip in/out points, order, speed, volume, mute, and multiple audio tracks; media is not transcoded.\nNLEs that support FCPXML can read it; the exact version and source codec support determine import compatibility. This does not claim direct import into Premiere or native CapCut projects.\nThe receiving application reads the real frame rate, channels, and sample rate; clip boundaries align to whole project frames, while source in-points and speed-change points use microsecond precision.\nFCPXML standard: https://developer.apple.com/documentation/professional-video-applications/creating-fcpxml-documents\n",
   "errors.zip.path": "Invalid path inside the archive: {path}",
   "errors.zip.exportSize":
     "The export exceeds the single-archive size limit. Split the project and try again.",
@@ -629,15 +629,15 @@ export const errors = {
   "errors.archive.transientMedia":
     "The canvas media still uses a temporary URL, so no incomplete copy was exported.",
   "errors.archive.noManifest":
-    "This is not an OpenDirector canvas archive: manifest.json is missing.",
+    "This is not a XinGe Director canvas archive: manifest.json is missing.",
   "errors.archive.manifestInvalid":
     "manifest.json in the canvas archive could not be parsed.",
   "errors.archive.notCanvas":
-    "This is not an OpenDirector canvas archive; nothing was imported.",
+    "This is not a XinGe Director canvas archive; nothing was imported.",
   "errors.archive.versionInvalid":
     "The canvas archive format version is invalid.",
   "errors.archive.versionNewer":
-    "This canvas was exported by a newer OpenDirector version (format v{version}) and cannot be read by this version.",
+    "This canvas was exported by a newer XinGe Director version (format v{version}) and cannot be read by this version.",
   "errors.archive.missingDocument":
     "The archive is missing its canvas file: {path}",
   "errors.archive.documentInvalid":

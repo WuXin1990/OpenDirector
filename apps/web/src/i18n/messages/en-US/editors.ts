@@ -239,7 +239,7 @@ export const editors = {
   "editors.layerDocument.error.invalidBoolean":
     "The layer file contains an invalid switch.",
   "editors.layerDocument.error.unsupported":
-    "This is not a supported OpenDirector layer file.",
+    "This is not a supported XinGe Director layer file.",
   "editors.layerDocument.error.tooManyLayers": {
     one: "A layer file can contain at most {count} layer.",
     other: "A layer file can contain at most {count} layers.",

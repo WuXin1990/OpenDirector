@@ -1103,13 +1103,13 @@ test("Assistant Tool Text — setActiveLocale / assistantToolText", () => {
   {
     setActiveLocale("en-US");
     assert.equal(
-      assistantToolText("已拒绝：超出 OpenDirector 的放行范围。", undefined, "antigravity_denied_action"),
-      "Denied: outside what OpenDirector allows.",
+      assistantToolText("已拒绝：超出心哥导演台的放行范围。", undefined, "antigravity_denied_action"),
+      "Denied: outside what XinGe Director allows.",
     );
     setActiveLocale("zh-CN");
     assert.equal(
-      assistantToolText("已拒绝：超出 OpenDirector 的放行范围。", undefined, "antigravity_denied_action"),
-      "已拒绝：超出 OpenDirector 的放行范围。",
+      assistantToolText("已拒绝：超出心哥导演台的放行范围。", undefined, "antigravity_denied_action"),
+      "已拒绝：超出心哥导演台的放行范围。",
     );
   }
   // Asset read errors include recovery steps in the active locale

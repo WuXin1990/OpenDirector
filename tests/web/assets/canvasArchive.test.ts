@@ -535,11 +535,11 @@ test("Canvas Archive — a version 1 archive still imports, without inventing pr
     );
     await assert.rejects(
       readCanvasArchive(await build({ magic: "minimax-hub-project" }, [])),
-      /这不是 OpenDirector 画布压缩包/,
+      /这不是心哥导演台画布压缩包/,
     );
     await assert.rejects(
       readCanvasArchive(await build({ formatVersion: 99 }, [])),
-      /更新版本的 OpenDirector 导出/,
+      /更新版本的心哥导演台导出/,
     );
     await assert.rejects(
       readCanvasArchive(new Blob([new TextEncoder().encode("not a zip")])),

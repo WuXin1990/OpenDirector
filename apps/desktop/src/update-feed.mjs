@@ -79,7 +79,7 @@ export async function fetchReleases(cache, { fetchImpl = fetch, timeout = 10_000
     const url = `https://api.github.com/repos/${officialRepository}/releases?per_page=100&page=${page}`;
     const saved = previous?.[page - 1];
     async function request(etag) {
-      const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'OpenDirector' };
+      const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'XinGeDirector' };
       if (etag) headers['If-None-Match'] = etag;
       try {
         return await fetchImpl(url, { headers, signal, redirect: 'error', credentials: 'omit' });

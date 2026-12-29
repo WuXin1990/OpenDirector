@@ -646,7 +646,7 @@ try {
   assert.equal(await page.locator(".cw-chat-progress").innerText(), "This reply produced no content.");
   const deniedStep = { id: "antigravity:c:2", name: "run_command", status: "failed", textOffset: 0,
     arguments: { CommandLine: "curl -sI https://example.com" },
-    error: "已拒绝：超出 OpenDirector 的放行范围。", code: "antigravity_denied_action" };
+    error: "已拒绝：超出心哥导演台的放行范围。", code: "antigravity_denied_action" };
   await render({ ...failed, status: "interrupted", error: "Agent 执行失败，请检查后端日志。", errorCode: undefined, tools: [deniedStep] });
   assert.equal(await page.locator(".cw-chat-progress.is-failed").innerText(), "Agent 执行失败，请检查后端日志。");
   await render({ id: "reply", role: "assistant", status: "complete", text: "", tools: [{ ...deniedStep, status: "complete", error: undefined, code: undefined }] });

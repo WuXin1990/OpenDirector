@@ -12,11 +12,11 @@ import releaseFixtures from "./releases.json" with { type: 'json' };
 
 // Updates
 const hour = 3_600_000;
-const releases = 'https://github.com/ThinkFlowLab/OpenDirector/releases';
+const releases = 'https://github.com/WuXin1990/OpenDirector/releases';
 
 function feed(mac = true) {
   return Response.json(['0.1.8', '0.1.7'].map(version => {
-    const name = 'OpenDirector-v' + version + '-mac-arm64-adhoc.dmg';
+    const name = 'XinGeDirector-v' + version + '-mac-arm64-adhoc.dmg';
     return {
       tag_name: 'v' + version, draft: false, prerelease: false, body: 'Notes ' + version,
       html_url: releases + '/tag/v' + version,
@@ -129,7 +129,7 @@ test('skip only the offered package, restore notification for added package, rec
   assert.equal('download' in old, false);
   assert.equal('release' in old, false);
   assert.equal(app.target('release', old.latest), releases + '/tag/v0.1.8');
-  assert.equal(app.target('download', old.compatible), releases + '/download/v0.1.7/OpenDirector-v0.1.7-mac-arm64-adhoc.dmg');
+  assert.equal(app.target('download', old.compatible), releases + '/download/v0.1.7/XinGeDirector-v0.1.7-mac-arm64-adhoc.dmg');
   assert.equal(app.target('download', old.latest), null);
   assert.equal(app.target('https://evil.test/', '0.1.7'), null);
   assert.equal((await app.skip(old.latest)).badge, true);
@@ -293,7 +293,7 @@ test('orders numeric components without a downgrade across major or minor versio
     assert.ok(compareVersions(b, a) < 0);
   }
   const tag_name = 'v1.0.' + '9'.repeat(65536);
-  const html_url = 'https://github.com/ThinkFlowLab/OpenDirector/releases/tag/' + tag_name;
+  const html_url = 'https://github.com/WuXin1990/OpenDirector/releases/tag/' + tag_name;
   const oversized = await sample([{ ...both, tag_name, html_url }]);
   assert.throws(() => mac(oversized), { code: 'invalid' });
   const cache = await sample([previous, both]);
@@ -320,7 +320,7 @@ test('only exact official uploaded packages for this release and architecture qu
     { state: 'starter' }, { size: 0 }, { size: -1 }, { name: previous.assets[0].name },
     { name: asset.name.replace('arm64', 'x64') }, { name: asset.name + '.sha256' },
     ...[url.replace('https:', 'http:'), url.replace('github.com', 'github.com@evil.org'),
-      url.replace('ThinkFlowLab', 'FayeSpica'), url.replace('/v0.1.8/', '/v0.1.7/'),
+      url.replace('WuXin1990', 'FayeSpica'), url.replace('/v0.1.8/', '/v0.1.7/'),
       url + '?x=1', url + '#tag', url + '.sha256', 'file:///tmp/installer',
     ].map(browser_download_url => ({ browser_download_url })),
   ]) {
@@ -351,7 +351,7 @@ async function fixture(t, handler) {
   const fetchImpl = (url, options) => {
     const { origin, pathname, search } = new URL(url);
     assert.equal(origin, 'https://api.github.com');
-    assert.equal(pathname, '/repos/ThinkFlowLab/OpenDirector/releases');
+    assert.equal(pathname, '/repos/WuXin1990/OpenDirector/releases');
     assert.equal(options.credentials, 'omit');
     assert.equal(options.redirect, 'error');
     assert.deepEqual(Object.keys(options.headers).filter(k => !['Accept', 'User-Agent', 'If-None-Match'].includes(k)), []);
@@ -384,7 +384,7 @@ test('304 on the first page does not mask a later installer or reuse the old run
   const fresh = await read(cache);
   assert.equal(mac(fresh, '0.1.7').status, 'pending');
   assert.equal(mac(fresh, '0.1.8').status, 'current');
-  const path = '/repos/ThinkFlowLab/OpenDirector/releases?per_page=100&page=';
+  const path = '/repos/WuXin1990/OpenDirector/releases?per_page=100&page=';
   assert.deepEqual(requests, [
     [path + 1, undefined], [path + 2, undefined], [path + 1, 'W/"first"'],
     [path + 2, '"old"'], [path + 1, 'W/"first"'], [path + 2, '"new"'],

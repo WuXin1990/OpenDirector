@@ -23,7 +23,7 @@
   },
   "build": {
     "appId": "org.opendirector.desktop",
-    "productName": "OpenDirector",
+    "productName": "心哥导演台",
     "asar": true,
     "directories": {
       "output": "build"
@@ -50,7 +50,7 @@
     },
     "nsis": {
       "differentialPackage": false,
-      "artifactName": "OpenDirector-v${version}-win-${arch}-unsigned.${ext}",
+      "artifactName": "XinGeDirector-v${version}-win-${arch}-unsigned.${ext}",
       "deleteAppDataOnUninstall": false,
       "oneClick": false,
       "perMachine": false,
@@ -67,6 +67,6 @@
     "electron@45.3.3": true,
     "electron-winstaller@5.4.0": true
   },
-  "description": "OpenDirector desktop shell and private Python Host",
-  "author": "OpenDirector contributors"
+  "description": "心哥导演台 (XinGe Director) desktop shell and private Python Host",
+  "author": "心哥AI工作室"
 }

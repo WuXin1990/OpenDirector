@@ -562,7 +562,7 @@ export function WelcomeScreen({ catalog, projectId, onEnterWorkspace, onCreate, 
     >
       <div className={`cw-welcome-shell${isIntro ? " is-intro" : ""}`}>
         <header className="cw-welcome-brand">
-          <span><img src={staticLogo} alt="" /> OpenDirector</span>
+          <span><img src={staticLogo} alt="" /> {t("home.brand")}</span>
           <div className="cw-welcome-language">
             <label htmlFor="welcome-language">{t("modelSetup.language")}</label>
             <select id="welcome-language" value={locale} onChange={(event) => setLocale(event.target.value as typeof locale)}>

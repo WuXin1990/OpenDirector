@@ -83,7 +83,7 @@ async function prepareFirstRun(browser, { projectPath, viewport, assistantOpen =
   const url = `${base}/ai-tool/ai-canvas/${projectPath.split("/").at(-1)}`;
   const welcome = page.locator("dialog.cw-welcome");
   await page.goto(`${url}?setup=welcome&from=onboarding`);
-  await welcome.getByRole("heading", { name: "Welcome to OpenDirector" }).waitFor();
+  await welcome.getByRole("heading", { name: "Welcome to XinGe Director" }).waitFor();
   await welcome.getByRole("button", { name: "Get started", exact: true }).click();
   await welcome.getByRole("heading", { name: "Connect an LLM" }).waitFor();
   await welcome.getByRole("button", { name: "Set up a language model", exact: true }).click();

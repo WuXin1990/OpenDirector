@@ -220,7 +220,7 @@ try {
   await welcome.getByRole("button", { name: "使用已有Harness" }).click();
   await welcome.getByText(/应用 → 管理 dsh 命令 → 安装/).waitFor();
   await welcome.getByText("已安装，仍然找不到？").click();
-  await welcome.getByText(/运行 OpenDirector 服务的电脑/).waitFor();
+  await welcome.getByText(/运行心哥导演台服务的电脑/).waitFor();
   dsh = { ...missing, available: true, status: "ready" };
   await welcome.getByRole("button", { name: "重新检测" }).click();
   await deepseek.click();

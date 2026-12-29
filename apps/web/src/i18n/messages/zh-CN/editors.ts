@@ -217,7 +217,7 @@ export const editors = {
   "editors.layerDocument.error.invalidColor": "图层颜色必须是六位十六进制颜色。",
   "editors.layerDocument.error.invalidBoolean": "图层文件包含无效的开关。",
   "editors.layerDocument.error.unsupported":
-    "这不是受支持的 OpenDirector 图层文件。",
+    "这不是受支持的心哥导演台图层文件。",
   "editors.layerDocument.error.tooManyLayers": {
     one: "图层文件最多包含 {count} 个图层。",
     other: "图层文件最多包含 {count} 个图层。",

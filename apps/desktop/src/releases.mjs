@@ -1,4 +1,4 @@
-export const officialRepository = "ThinkFlowLab/OpenDirector";
+export const officialRepository = "WuXin1990/OpenDirector";
 export const releasesUrl = `https://github.com/${officialRepository}/releases`;
 export const stableTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const packageSuffixes = {
@@ -25,7 +25,7 @@ export function stableReleases(entries) {
 
 export function installer(release, system) {
   const version = release.tag_name.split("-")[0];
-  const name = `OpenDirector-${version}-${packageSuffixes[system]}`;
+  const name = `XinGeDirector-${version}-${packageSuffixes[system]}`;
   return release.assets.find(item =>
     item.name === name && item.state === "uploaded" && Number.isSafeInteger(item.size) && item.size > 0
   );

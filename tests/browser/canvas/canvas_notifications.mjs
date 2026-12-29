@@ -530,8 +530,8 @@ test("control_theme", async () => {
     await page.unroute(bootstrap);
     await page.goto(`${base}/ai-tool/ai-canvas/${fixture.id}`);
     await page.getByText("已保存到本机", { exact: true }).waitFor();
-    assert.equal(await page.title(), "OpenDirector · 创作画布");
-    await page.getByRole("img", { name: "OpenDirector", exact: true }).waitFor();
+    assert.equal(await page.title(), "心哥导演台 · 创作画布");
+    await page.getByRole("img", { name: "心哥导演台", exact: true }).waitFor();
     const checked = [];
     const color = async (locator, prop = "backgroundColor") =>
       locator.evaluate((el, prop) => getComputedStyle(el)[prop], prop);

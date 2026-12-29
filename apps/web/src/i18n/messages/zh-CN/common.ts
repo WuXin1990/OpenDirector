@@ -1,6 +1,6 @@
 /** Application shell, common actions and formatting vocabulary. */
 export const common = {
-  "app.title": "OpenDirector · 创作画布",
+  "app.title": "心哥导演台 · 创作画布",
   "app.description":
     "本地创作画布：组织素材、编辑图像、编排时间线与导演预演。",
   "app.loading": "正在打开画布…",
@@ -48,7 +48,7 @@ export const common = {
 
   "common.error.retry": "操作未完成，请重试。",
   "common.error.network":
-    "无法连接本地服务，请用 scripts/opendirector.py 启动 OpenDirector。",
+    "无法连接本地服务，请用 scripts/opendirector.py 启动心哥导演台。",
   "common.error.localRequest":
     "本地服务请求失败（{status}），请检查启动终端。",
   "common.error.unknown": "未知错误",

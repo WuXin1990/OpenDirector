@@ -14,13 +14,15 @@ import { commandPath } from './command.mjs';
 import { showCommandGuide } from './command-guide.mjs';
 import { permissionGranted } from './permissions.mjs';
 
-app.setName('OpenDirector');
+app.setName('心哥导演台');
 const desktopChrome = ['darwin', 'win32'].includes(process.platform);
 const captionHeight = 48;
 const here = dirname(fileURLToPath(import.meta.url));
 const runtime = app.isPackaged ? join(process.resourcesPath, 'runtime') : join(here, '..', 'runtime');
 const isolated = process.env.OPENDIRECTOR_DESKTOP_DATA;
-if (isolated) app.setPath('userData', isolated);
+// Keep the legacy OpenDirector userData directory so existing locale,
+// logs, update state and migration preferences survive the rebrand.
+app.setPath('userData', isolated ?? join(app.getPath('appData'), 'OpenDirector'));
 protocol.registerSchemesAsPrivileged([{ scheme: 'opendirector', privileges: {
   standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true,
 } }]);
@@ -249,7 +251,7 @@ async function start() {
     return options.duplex || assetMedia ? fetch(url, options) : net.fetch(url, options);
   }, playback));
   ownedSession.on('will-download', (_event, item) => item.setSaveDialogOptions({ title: text().save }));
-  window = new BrowserWindow({ width: 1440, height: 960, minWidth: 800, minHeight: 600, show: false, title: 'OpenDirector',
+  window = new BrowserWindow({ width: 1440, height: 960, minWidth: 800, minHeight: 600, show: false, title: '心哥导演台',
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 18 },
       vibrancy: 'sidebar', visualEffectState: 'active', backgroundColor: '#00000000' } : {}),
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: windowsCaption() } : {}),

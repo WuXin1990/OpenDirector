@@ -823,7 +823,7 @@ export function AssistantPanel({
             {message.role === "assistant" && (
               <div className="cw-assistant-message-heading">
                 {!collapsible && <img src={openDirectorLogo} width={20} height={20} alt="" />}
-                OpenDirector
+                {t("home.brand")}
                 {(() => {
                   const line = replyModelLine(message, chat.runtimes, headingCatalogs, t);
                   return line && <small>{line}</small>;

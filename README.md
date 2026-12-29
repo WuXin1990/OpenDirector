@@ -1,3 +1,14 @@
+# 心哥导演台（XinGe Director）
+
+心哥导演台是心哥基于开源项目 [OpenDirector](https://github.com/ThinkFlowLab/OpenDirector)（ThinkFlowLab 出品，Apache License 2.0）定制的 AI 漫剧创作工作台：从剧本分镜、AI 生成镜头、角色替换，到时间线剪辑与 MP4 导出，在一个本地应用里完成。
+
+- 本仓库是心哥的定制版，界面品牌为「心哥导演台」，功能与上游 OpenDirector 保持一致，后续会按 AI 漫剧创作流程做本地化优化。
+- 原项目版权与署名归 ThinkFlowLab 及其贡献者所有，本定制版遵循 Apache License 2.0，协议全文见 [LICENSE](LICENSE)，第三方组件声明见 [NOTICE](NOTICE)。
+- 生成视频、图片、音频需要连接你自己的模型服务（付费 API 或本地模型），软件本身不包含模型额度。
+- 下方为上游 OpenDirector 的原始 README，安装与使用说明同样适用于本定制版；文中指向 ThinkFlowLab 的链接为上游项目地址。
+
+---
+
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="apps/web/src/assets/opendirector-header-dark.png" />

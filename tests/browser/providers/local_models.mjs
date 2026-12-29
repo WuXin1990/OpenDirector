@@ -71,7 +71,7 @@ async function checkTranscription(page, projectId, zh) {
   assert.equal(response.status(), 202);
   assert.equal((await response.json()).modelConfigIds["audio.transcribe"], qwen.configId);
   assert.equal(await panel.count(), 0);
-  const result = page.locator(".react-flow__node").filter({ hasText: "Welcome to OpenDirector." });
+  const result = page.locator(".react-flow__node").filter({ hasText: "Welcome to XinGe Director." });
   await result.waitFor();
   await page.reload();
   await result.waitFor();

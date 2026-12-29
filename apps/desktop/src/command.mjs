@@ -21,9 +21,10 @@ export async function registerCommand({ destination, launcher }) {
 
 export const commandPath = home => join(home, '.local', 'bin', process.platform === 'win32' ? 'opendirector.cmd' : 'opendirector');
 
-const launcherSuffix = process.platform === 'win32'
-  ? join('resources', 'runtime', 'bin', 'opendirector.cmd').toLowerCase()
-  : join('OpenDirector.app', 'Contents', 'Resources', 'runtime', 'bin', 'opendirector');
+const launcherSuffixes = process.platform === 'win32'
+  ? [join('resources', 'runtime', 'bin', 'opendirector.cmd').toLowerCase()]
+  : ['心哥导演台.app', 'OpenDirector.app'].map(bundle =>
+      join(bundle, 'Contents', 'Resources', 'runtime', 'bin', 'opendirector'));
 
 export function comparableCommandPath(path) {
   const normalized = normalize(path);
@@ -71,7 +72,7 @@ export async function inspectCommand({ destination, launcher }) {
   if (!target || !isAbsolute(target)) return { status: 'occupied', entry };
   const normalized = comparableCommandPath(target);
   if (normalized === comparableCommandPath(launcher)) return { status: 'installed', entry };
-  const owned = normalized.endsWith(sep + launcherSuffix);
+  const owned = launcherSuffixes.some(suffix => normalized.endsWith(sep + suffix));
   return { status: owned ? 'outdated' : 'occupied', entry };
 }
 

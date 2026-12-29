@@ -461,7 +461,7 @@ export const errors = {
   "errors.export.readFailed": "「{title}」读取失败：{status}",
   "errors.export.emptyFile": "「{title}」为空文件，素材包未导出。",
   "errors.export.readme":
-    "OpenDirector FCPXML 1.10\n解压整个文件夹后导入 project.fcpxml，保留 media 相对路径。\n包含原媒体、剪辑入出点、顺序、倍速、音量、静音与多音轨；媒体不转码。\n支持 FCPXML 的剪辑软件可读取，具体版本与源编码能力决定导入兼容性。未声称可直接导入 Premiere 或原生剪映工程。\n素材真实帧率、声道与采样率由接收软件读取；剪辑边界对齐整数项目帧率，源入点与变速时间点精度为微秒。\nFCPXML 标准：https://developer.apple.com/documentation/professional-video-applications/creating-fcpxml-documents\n",
+    "心哥导演台 FCPXML 1.10\n解压整个文件夹后导入 project.fcpxml，保留 media 相对路径。\n包含原媒体、剪辑入出点、顺序、倍速、音量、静音与多音轨；媒体不转码。\n支持 FCPXML 的剪辑软件可读取，具体版本与源编码能力决定导入兼容性。未声称可直接导入 Premiere 或原生剪映工程。\n素材真实帧率、声道与采样率由接收软件读取；剪辑边界对齐整数项目帧率，源入点与变速时间点精度为微秒。\nFCPXML 标准：https://developer.apple.com/documentation/professional-video-applications/creating-fcpxml-documents\n",
   "errors.zip.path": "压缩包内的路径无效：{path}",
   "errors.zip.exportSize": "导出内容超过单个压缩包大小上限，请拆分工程后重试。",
   "errors.zip.unsupportedExtract": "当前浏览器不支持解压 .canvas 文件。",
@@ -487,13 +487,13 @@ export const errors = {
   "errors.archive.transientMedia":
     "画布素材仍使用临时地址，未导出不完整的副本。",
   "errors.archive.noManifest":
-    "这不是 OpenDirector 画布压缩包：缺少 manifest.json。",
+    "这不是心哥导演台画布压缩包：缺少 manifest.json。",
   "errors.archive.manifestInvalid": "画布压缩包的 manifest.json 无法解析。",
   "errors.archive.notCanvas":
-    "这不是 OpenDirector 画布压缩包，未导入任何内容。",
+    "这不是心哥导演台画布压缩包，未导入任何内容。",
   "errors.archive.versionInvalid": "画布压缩包的格式版本无效。",
   "errors.archive.versionNewer":
-    "该画布由更新版本的 OpenDirector 导出（格式 v{version}），当前版本无法读取。",
+    "该画布由更新版本的心哥导演台导出（格式 v{version}），当前版本无法读取。",
   "errors.archive.missingDocument": "压缩包缺少画布文件：{path}",
   "errors.archive.documentInvalid": "画布 JSON 无法解析，未导入任何内容。",
   "errors.archive.transientReference":

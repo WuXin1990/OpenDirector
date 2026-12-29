@@ -64,7 +64,7 @@ try {
 
   const url = `${base}/ai-tool/ai-canvas/${projectId}`;
   const welcome = page.locator("dialog.cw-welcome");
-  const welcomeTitle = welcome.getByRole("heading", { name: "Welcome to OpenDirector" });
+  const welcomeTitle = welcome.getByRole("heading", { name: "Welcome to XinGe Director" });
   const assistantTitle = welcome.getByRole("heading", { name: "Connect an LLM" });
   const configureLanguage = welcome.getByRole("button", { name: "Set up a language model", exact: true });
   const serviceUrl = welcome.getByLabel("Service URL (Base URL)");

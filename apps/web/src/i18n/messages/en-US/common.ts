@@ -1,6 +1,6 @@
 /** English shell copy. Keys must match `zh-CN/common.ts`. */
 export const common = {
-  "app.title": "OpenDirector · Creation Canvas",
+  "app.title": "XinGe Director · Creation Canvas",
   "app.description":
     "A local creation canvas for organizing assets, editing images, arranging timelines and previewing scenes.",
   "app.loading": "Opening canvas…",
@@ -48,9 +48,9 @@ export const common = {
 
   "common.error.retry": "The operation did not complete. Try again.",
   "common.error.network":
-    "Cannot reach the local service. Start OpenDirector with scripts/opendirector.py.",
+    "Cannot reach the local service. Start XinGe Director with scripts/opendirector.py.",
   "common.error.localRequest":
-    "The local service request failed ({status}). Check the terminal that started OpenDirector.",
+    "The local service request failed ({status}). Check the terminal that started XinGe Director.",
   "common.error.unknown": "Unknown error",
   "common.error.saveUnconfirmed":
     "Save was not confirmed: {reason} Check the current state and try again.",

@@ -169,6 +169,9 @@ test('resolveHostEnv inherits user shell PATH under Finder-like minimal PATH for
 // Command guide
 const windows = process.platform === 'win32';
 const bundled = windows
+  ? ['心哥导演台', 'resources', 'runtime', 'bin', 'opendirector.cmd']
+  : ['心哥导演台.app', 'Contents', 'Resources', 'runtime', 'bin', 'opendirector'];
+const legacyBundled = windows
   ? ['OpenDirector', 'resources', 'runtime', 'bin', 'opendirector.cmd']
   : ['OpenDirector.app', 'Contents', 'Resources', 'runtime', 'bin', 'opendirector'];
 
@@ -185,7 +188,7 @@ async function fixture(t) {
 
 test('Repairs an old Desktop launcher and removes the command', async t => {
   const options = await fixture(t);
-  const oldLauncher = join(options.directory, 'old', ...bundled);
+  const oldLauncher = join(options.directory, 'old', ...legacyBundled);
   await registerCommand({ ...options, launcher: oldLauncher });
   const outdated = await inspectCommand(options);
   assert.equal(outdated.status, 'outdated');

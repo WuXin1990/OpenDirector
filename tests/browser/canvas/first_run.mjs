@@ -369,7 +369,7 @@ try {
 
   const url = `${base}/ai-tool/ai-canvas/${projectId}`;
   const welcome = page.locator("dialog.cw-welcome");
-  const welcomeTitle = welcome.getByRole("heading", { name: "Welcome to OpenDirector" });
+  const welcomeTitle = welcome.getByRole("heading", { name: "Welcome to XinGe Director" });
   const getStarted = welcome.getByRole("button", { name: "Get started" });
   const canvasMode = welcome.getByRole("button", { name: "Create on canvas", exact: true });
   const agentMode = welcome.getByRole("button", { name: "Create with chat", exact: true });
