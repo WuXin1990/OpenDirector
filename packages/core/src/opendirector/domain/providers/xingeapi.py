@@ -10,7 +10,7 @@ from opendirector.domain.projects import ProjectError
 PROTOCOL = 'xingeapi_video'
 PROFILE = 'xingeapi-video'
 SIZES = ('854x480', '1280x720', '1920x1080', '480x854', '720x1280', '1080x1920', '1024x1024')
-DURATIONS = tuple(range(4, 16))
+DURATIONS = tuple(range(5, 16))
 IMAGE_BYTES = 20 * 1024 * 1024
 VIDEO_BYTES = 50 * 1024 * 1024
 AUDIO_BYTES = 15 * 1024 * 1024
@@ -34,7 +34,7 @@ def validate_outputs(capabilities_value):
            or any(second not in DURATIONS for second in item['durations'])
            or item.get('width') is not None or item.get('height') is not None
            for item in capabilities_value['outputs']):
-        raise ProjectError('请选择心哥API支持的像素尺寸和 4—15 秒时长。', 422, code='xingeapi_output')
+        raise ProjectError('请选择心哥API支持的像素尺寸和 5—15 秒时长。', 422, code='xingeapi_output')
 
 
 def parameters(config, intent):
@@ -49,7 +49,7 @@ def parameters(config, intent):
     if (isinstance(seconds, bool) or seconds not in DURATIONS or not any(
             item['resolution'] == resolution and seconds in item['durations'] for item in caps['outputs'])
             or intent.get('aspectRatio') not in (None, 'adaptive')):
-        raise ProjectError('请选择心哥API支持的像素尺寸和 4—15 秒时长；画幅由所选尺寸确定。',
+        raise ProjectError('请选择心哥API支持的像素尺寸和 5—15 秒时长；画幅由所选尺寸确定。',
                            422, code='xingeapi_output')
     return dict(size=resolution.lower(), resolution=resolution, duration=int(seconds),
                 generate_audio=intent.get('generateAudio', True))

@@ -3,7 +3,10 @@
 Submit is JSON (model/prompt/size plus both ``seconds`` and ``duration``,
 because the gateway documentation uses each name in different places), then
 poll GET /videos/{task_id}. Status and result shapes are parsed tolerantly:
-the gateway aggregates upstream providers whose envelopes differ.
+the gateway aggregates upstream providers whose envelopes differ. A completed
+job may carry no result URL (verified against the live gateway); then the film
+is fetched from GET /videos/{task_id}/content with the Bearer key, same origin
+only. Result URLs returned by the gateway are downloaded without the key.
 """
 import asyncio
 from io import BytesIO
@@ -17,7 +20,7 @@ from PIL import Image, UnidentifiedImageError
 from opendirector.domain.projects import ProjectError
 from opendirector.domain.providers import xingeapi
 from opendirector.domain.references import project_content
-from opendirector.integrations.downloads import PendingDownload
+from opendirector.integrations.downloads import PendingDownload, download_client
 from opendirector.integrations.generation_errors import checked, protocol_failure, provider_failure, transport_failure
 from opendirector.integrations.http_settings import MODEL_HTTP_HOOKS, auth_headers, trust_environment
 from opendirector.integrations.reference_inputs import data_uri, image_type, references, reference_text, request_size
@@ -153,7 +156,7 @@ class XinGeApiVideoGeneration(VolcengineGeneration):
         params = task['parameters']
         size, duration = params.get('size', '1280x720'), params.get('duration', 5)
         if size not in xingeapi.SIZES or isinstance(duration, bool) or duration not in xingeapi.DURATIONS:
-            raise ProjectError('请选择心哥API支持的像素尺寸和 4—15 秒时长。', 422, code='xingeapi_output')
+            raise ProjectError('请选择心哥API支持的像素尺寸和 5—15 秒时长。', 422, code='xingeapi_output')
         payload = {'model': config['modelId'], 'prompt': prepared['prompt'], 'size': size,
                    'seconds': int(duration), 'duration': int(duration),
                    'generate_audio': params.get('generate_audio', True)}
@@ -243,9 +246,9 @@ class XinGeApiVideoGeneration(VolcengineGeneration):
                         raise protocol_failure(stage)
                     status = str(value.get('status') or value.get('task_status') or '').lower()
                     if status in COMPLETED_STATUSES:
-                        url = _result_url_of(value)
-                        if not url:
-                            raise protocol_failure(stage)
+                        # Live gateway: completed jobs carry no URL; the film
+                        # is served from the authenticated /content endpoint.
+                        url = _result_url_of(value) or poll_url + '/content'
                         url = self._result_url(url, config)
                         if result_ready:
                             pending = await result_ready('mp4', url)
@@ -264,12 +267,60 @@ class XinGeApiVideoGeneration(VolcengineGeneration):
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
             raise protocol_failure(stage) from None
 
+    @staticmethod
+    def _is_content_url(url, config):
+        """True only for this gateway's own /videos/{id}/content endpoint.
+
+        The Bearer key is sent nowhere else: gateway-returned result URLs and
+        cross-origin redirects are always downloaded without credentials.
+        """
+        target, base = urlsplit(url), urlsplit(config['url'])
+        return ((base.scheme, base.netloc) == (target.scheme, target.netloc)
+                and re.search(r'/videos/[^/]+/content$', target.path) is not None)
+
     async def resume_result(self, config, suffix, url, *, recovery_cache=None):
         try:
             self._result_url(url, config)
         except (ValueError, TypeError):
             raise protocol_failure('download') from None
-        return await super().resume_result(config, suffix, url, public_only=True)
+        if not self._is_content_url(url, config):
+            return await super().resume_result(config, suffix, url, public_only=True)
+        secrets = (config.get('apiKey', ''),)
+        redirect_target = None
+        try:
+            async with download_client(
+                    event_hooks=MODEL_HTTP_HOOKS, transport=self.transport,
+                    trust_env=trust_environment(url, config=config),
+                    timeout=httpx.Timeout(240, connect=15)) as client:
+                async def fetch():
+                    current = url
+                    for _ in range(6):
+                        async with client.stream('GET', current, headers=auth_headers(config),
+                                                 follow_redirects=False) as response:
+                            if response.is_redirect:
+                                location = response.headers.get('location')
+                                if not location:
+                                    raise protocol_failure('download')
+                                next_url = str(httpx.URL(current).join(location))
+                                self._result_url(next_url, config)
+                                if self._is_content_url(next_url, config) or (
+                                        urlsplit(next_url).scheme, urlsplit(next_url).netloc) == (
+                                        urlsplit(config['url']).scheme, urlsplit(config['url']).netloc):
+                                    current = next_url
+                                    continue
+                                return None, next_url
+                            return await bounded(response, stage='download', secrets=secrets), None
+                    raise protocol_failure('download')
+                data, redirect_target = await self._retry_read(fetch)
+        except httpx.TimeoutException:
+            raise transport_failure('download', timeout=True) from None
+        except httpx.HTTPError:
+            raise transport_failure('download') from None
+        except (httpx.InvalidURL, ValueError, TypeError):
+            raise protocol_failure('download') from None
+        if redirect_target is not None:
+            return await super().resume_result(config, suffix, redirect_target, public_only=True)
+        return suffix, data
 
     async def cancel(self, config, external_id):
         raise ProjectError('心哥API暂不提供统一的视频远端取消接口；任务可能继续执行并计费。', 409, code='xingeapi_video_cancel')

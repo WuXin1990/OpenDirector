@@ -55,7 +55,7 @@ def test_parameters_freeze_size_and_duration():
     value = xingeapi.parameters(CONFIG, dict(resolution='720X1280', durationSeconds=10, generateAudio=False))
     assert value == {'size': '720x1280', 'resolution': '720X1280', 'duration': 10, 'generate_audio': False}
     assert xingeapi.parameters(CONFIG, {})['size'] == '1280x720'
-    for intent in [dict(durationSeconds=3), dict(durationSeconds=16), dict(resolution='720P'),
+    for intent in [dict(durationSeconds=3), dict(durationSeconds=4), dict(durationSeconds=16), dict(resolution='720P'),
                    dict(aspectRatio='16:9')]:
         with pytest.raises(ProjectError):
             xingeapi.parameters(CONFIG, intent)
@@ -167,3 +167,88 @@ def test_payload_reference_fields():
     assert 'image_url' not in body
     with pytest.raises(ProjectError):
         adapter.payload(CONFIG, task(parameters={'size': '720P', 'duration': 5}), prepared)
+
+
+@pytest.mark.anyio
+async def test_completed_without_url_downloads_content_with_key():
+    # Live gateway shape: queued -> in_progress -> completed, no URL fields.
+    calls, checkpoints = [], []
+    polls = iter([
+        {'id': 'task-9', 'status': 'queued'},
+        {'id': 'task-9', 'status': 'in_progress'},
+        {'id': 'task-9', 'status': 'completed'},
+    ])
+    def handle(request):
+        calls.append(request)
+        if request.method == 'POST':
+            return httpx.Response(200, json={'id': 'task-9', 'status': 'queued'})
+        if request.url.path == '/v1/videos/task-9/content':
+            assert request.headers['authorization'] == 'Bearer ' + SECRET
+            return httpx.Response(200, content=b'content-video-bytes',
+                                  headers={'content-type': 'video/mp4'})
+        assert request.url.path == '/v1/videos/task-9'
+        return httpx.Response(200, json=next(polls))
+    async def submitted(value): pass
+    async def ready(suffix, url): checkpoints.append((suffix, url))
+    adapter = XinGeApiVideoGeneration(None, httpx.MockTransport(handle), 0, (0,))
+    result = await adapter.generate(CONFIG, task(), submitted, result_ready=ready)
+    assert result == ('mp4', b'content-video-bytes')
+    assert checkpoints == [('mp4', 'https://xingeapi.traesite.cn/v1/videos/task-9/content')]
+
+
+@pytest.mark.anyio
+async def test_content_redirect_cross_origin_drops_key():
+    def handle(request):
+        if request.method == 'POST':
+            return httpx.Response(200, json={'id': 't', 'status': 'queued'})
+        if request.headers['host'] == 'cdn.test':
+            assert 'authorization' not in request.headers
+            return httpx.Response(200, content=b'v')
+        if request.url.path == '/v1/videos/t/content':
+            assert request.headers['authorization'] == 'Bearer ' + SECRET
+            return httpx.Response(302, headers={'location': URL})
+        return httpx.Response(200, json={'id': 't', 'status': 'completed'})
+    async def submitted(value): pass
+    adapter = XinGeApiVideoGeneration(None, httpx.MockTransport(handle), 0, (0,))
+    assert await adapter.generate(CONFIG, task(), submitted) == ('mp4', b'v')
+
+
+@pytest.mark.anyio
+async def test_content_failure_raises_without_secret():
+    def handle(request):
+        if request.method == 'POST':
+            return httpx.Response(200, json={'id': 't', 'status': 'queued'})
+        if request.url.path == '/v1/videos/t/content':
+            return httpx.Response(403, json={'error': {'message': 'denied ' + SECRET}})
+        return httpx.Response(200, json={'id': 't', 'status': 'completed'})
+    async def submitted(value): pass
+    adapter = XinGeApiVideoGeneration(None, httpx.MockTransport(handle), 0, (0,))
+    with pytest.raises(GenerationError) as caught:
+        await adapter.generate(CONFIG, task(), submitted)
+    assert SECRET not in str(caught.value)
+
+
+@pytest.mark.anyio
+async def test_result_url_takes_priority_over_content():
+    paths = []
+    def handle(request):
+        paths.append(request.url.path)
+        if request.method == 'POST':
+            return httpx.Response(200, json={'id': 't', 'status': 'queued'})
+        if request.headers['host'] == 'cdn.test':
+            assert 'authorization' not in request.headers
+            return httpx.Response(200, content=b'v')
+        return httpx.Response(200, json={'id': 't', 'status': 'completed', 'url': URL})
+    async def submitted(value): pass
+    adapter = XinGeApiVideoGeneration(None, httpx.MockTransport(handle), 0, (0,))
+    assert await adapter.generate(CONFIG, task(), submitted) == ('mp4', b'v')
+    assert not any(path.endswith('/content') for path in paths)
+
+
+def test_duration_floor_is_five_seconds():
+    assert xingeapi.DURATIONS == tuple(range(5, 16))
+    assert all(item['durations'][0] == 5 for item in xingeapi.capabilities()['outputs'])
+    adapter = XinGeApiVideoGeneration(None)
+    prepared = {'prompt': 'p', 'frames': {}, 'images': [], 'videos': [], 'audios': []}
+    with pytest.raises(ProjectError):
+        adapter.payload(CONFIG, task(parameters={'size': '1280x720', 'duration': 4}), prepared)

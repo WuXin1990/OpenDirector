@@ -245,7 +245,7 @@ ENGLISH_BY_CODE = {
     'openrouter_prompt': 'Enter an OpenRouter prompt of up to 20,000 characters.',
     'openrouter_video_cancel': 'OpenRouter does not provide a unified remote video cancellation endpoint. The task may continue running and incur charges.',
     'xingeapi_model': 'The XinGe API video protocol supports video generation only.',
-    'xingeapi_output': 'Choose a supported XinGe API pixel size and a 4-15 second duration. The size determines the aspect ratio.',
+    'xingeapi_output': 'Choose a supported XinGe API pixel size and a 5-15 second duration. The size determines the aspect ratio.',
     'xingeapi_media': 'Check the reference file format, size, and count limits for XinGe API.',
     'xingeapi_frames': 'Use one first-frame image or an explicit first/last pair in first-frame mode; video and audio references require reference mode.',
     'xingeapi_parameters': 'XinGe API video supports text-to-video, first/last frames, and reference mode.',
