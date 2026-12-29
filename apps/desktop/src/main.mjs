@@ -563,8 +563,16 @@ async function start() {
   }
   if (process.argv.includes('--smoke')) {
     try {
-      const { smokeWindow } = await import('../scripts/smoke-window.mjs');
-      const result = await smokeWindow({ window, host, getLocale: () => locale });
+      // Portable first run has a fresh data/ folder: no seeded model config
+      // or media fixtures, so the full onboarding smoke cannot complete.
+      // Basic mode verifies what the single-file form must prove on its own:
+      // Host ready, workbench interactive, built-in film runtime present,
+      // and userData beside the exe. The unpacked build runs the full smoke.
+      const basic = process.env.OPENDIRECTOR_DESKTOP_SMOKE_BASIC === '1';
+      const result = basic ? await smokeBasic() : await (async () => {
+        const { smokeWindow } = await import('../scripts/smoke-window.mjs');
+        return smokeWindow({ window, host, getLocale: () => locale });
+      })();
       for (const event of ['activate', 'second-instance']) {
         window.hide();
         app.emit(event);
@@ -601,12 +609,39 @@ function applyBackdrop() {
   }
 }
 
+async function smokeBasic() {
+  const deadline = Date.now() + 60_000;
+  let health;
+  for (;;) {
+    health = await window.webContents.executeJavaScript(`(async () => {
+      const r = await fetch('/api/health', {headers: {'X-OpenDirector-Request': '1'}});
+      const body = await r.json();
+      return { status: body.status, buttons: document.querySelectorAll('button').length,
+        bridge: !!window.opendirectorDesktop };
+    })()`).catch(() => null);
+    if (health?.status === 'ok' && health.buttons > 2 && health.bridge) break;
+    if (Date.now() > deadline) throw new Error(`Basic smoke workbench not ready: ${JSON.stringify(health)}`);
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  let filmRuntime = false;
+  try {
+    const manifest = JSON.parse(readFileSync(join(filmRuntimeDir, 'manifest.json'), 'utf8'));
+    filmRuntime = typeof manifest === 'object' && manifest !== null;
+  } catch { /* reported below */ }
+  if (app.isPackaged && !filmRuntime) throw new Error('Built-in film studio runtime manifest missing');
+  if (portableDir && portableData && userData !== portableData) {
+    throw new Error(`Portable userData is not beside the exe: ${userData}`);
+  }
+  return { basic: true, portable: Boolean(portableDir), portableData: Boolean(portableData),
+    filmRuntime, reactivationDuringShutdown: false };
+}
+
 async function fatal(error) {
   if (quitting) return;
   log.write(`Host failure: ${error.message}\n`);
   migration?.destroy();
   await host?.stop();
-  if (process.argv.includes('--smoke')) { app.exit(1); return; }
+  if (process.argv.includes('--smoke')) { console.error(error); app.exit(1); return; }
   await dialog.showMessageBox({ type: 'error', message: text().startup, detail: `${error.message}\n${logFile}`, buttons: [text().close] });
   quitting = true;
   app.quit();
