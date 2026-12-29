@@ -254,9 +254,32 @@ jobs:
           New-Item -ItemType Directory -Path $portableDir -Force | Out-Null
           $exe = Join-Path $portableDir $name
           Copy-Item $portable.FullName $exe
-          $run = Start-Process -FilePath $exe -ArgumentList '--smoke' -PassThru
-          if (-not $run.WaitForExit(240000)) { $run.Kill(); throw 'Portable exe smoke timed out' }
-          if ($run.ExitCode -ne 0) { throw "Portable exe smoke failed: $($run.ExitCode)" }
+          # Fresh data/ has no seeded onboarding fixtures; basic smoke proves
+          # Host, workbench, film runtime and data-beside-exe. Full UI smoke
+          # already ran against the unpacked build above.
+          $env:OPENDIRECTOR_DESKTOP_SMOKE_BASIC = '1'
+          $stdout = Join-Path $portableDir 'smoke-stdout.log'
+          $stderr = Join-Path $portableDir 'smoke-stderr.log'
+          $run = Start-Process -FilePath $exe -ArgumentList '--smoke' -PassThru `
+            -WorkingDirectory $portableDir `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          $timedOut = -not $run.WaitForExit(240000)
+          if ($timedOut) { $run.Kill() }
+          if ($timedOut -or $run.ExitCode -ne 0) {
+            Write-Host '--- portable smoke stdout ---'
+            if (Test-Path $stdout) { Get-Content $stdout }
+            Write-Host '--- portable smoke stderr ---'
+            if (Test-Path $stderr) { Get-Content $stderr }
+            Write-Host '--- portable folder ---'
+            Get-ChildItem $portableDir -Recurse -Depth 2 | Select-Object -First 80 FullName
+            $desktopLog = Join-Path $portableDir 'data/logs/desktop.log'
+            if (Test-Path $desktopLog) {
+              Write-Host '--- data/logs/desktop.log (tail) ---'
+              Get-Content $desktopLog -Tail 80
+            }
+            if ($timedOut) { throw 'Portable exe smoke timed out' }
+            throw "Portable exe smoke failed: $($run.ExitCode)"
+          }
           if (-not (Test-Path (Join-Path $portableDir 'data'))) {
             throw 'Portable data folder was not created beside the exe'
           }
