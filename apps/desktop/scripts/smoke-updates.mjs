@@ -97,7 +97,7 @@ try {
   await page.locator('.react-flow').waitFor();
   await locale('en-US');
   const cdp = await page.context().newCDPSession(page);
-  const files = [fileURLToPath(new URL('../../../apps/web/src/assets/open_director_logo.png', import.meta.url))];
+  const files = [fileURLToPath(new URL('../../../apps/web/src/assets/xinge_director_logo.png', import.meta.url))];
   const rect = await page.locator('.react-flow').first().boundingBox();
   for (const type of ['dragEnter', 'dragOver', 'drop']) {
     await cdp.send('Input.dispatchDragEvent', { type, x: rect.x + 180, y: rect.y + 260,

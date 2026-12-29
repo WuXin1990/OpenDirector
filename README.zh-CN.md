@@ -11,10 +11,10 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="apps/web/src/assets/opendirector-header-dark.png" />
-    <source media="(prefers-reduced-motion: reduce)" srcset="apps/web/src/assets/opendirector-header-light.png" />
-    <source media="(prefers-color-scheme: dark)" srcset="apps/web/src/assets/opendirector-header-dark.gif" />
-    <img src="apps/web/src/assets/opendirector-header-light.gif" alt="OpenDirector 动画 Logo" width="330" />
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="apps/web/src/assets/xinge-header-dark.png" />
+    <source media="(prefers-reduced-motion: reduce)" srcset="apps/web/src/assets/xinge-header-light.png" />
+    <source media="(prefers-color-scheme: dark)" srcset="apps/web/src/assets/xinge-header-dark.gif" />
+    <img src="apps/web/src/assets/xinge-header-light.gif" alt="心哥导演台动画 Logo" width="720" />
   </picture>
 </p>
 

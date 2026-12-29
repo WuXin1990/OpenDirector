@@ -218,7 +218,7 @@ test('Desktop video playback signs one revision and preserves its Range response
 // Packaged host
 test('Desktop packaging uses the shared OpenDirector logo', async () => {
   const project = new URL('../', import.meta.url);
-  const logo = new URL('../web/src/assets/open_director_logo.png', project);
+  const logo = new URL('../web/src/assets/xinge_director_logo.png', project);
   assert.equal(await realpath(new URL(desktop.build.icon, project)), await realpath(logo));
 });
 

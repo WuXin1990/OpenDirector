@@ -11,7 +11,7 @@ import {
   shortcutAriaKeys,
   shortcutKeys,
 } from "../shortcuts";
-import logo from "../../../assets/open_director_logo.png";
+import logo from "../../../assets/xinge_director_logo.png";
 
 export function DesktopSidebar({ open, currentId, switchingStatus, disabled, searchRequest, onToggle, onCreate, onSelect, onDelete, onSettings }: {
   open: boolean; currentId: string; switchingStatus: string; disabled: boolean; searchRequest: number; onToggle: () => void;

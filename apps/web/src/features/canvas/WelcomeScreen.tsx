@@ -10,7 +10,7 @@ import type { BackendModels } from "../../backend/models";
 import { modelLabel as generationModelLabel, type ModelConfig } from "../../backend/rules";
 import { useI18n } from "../../i18n/I18nProvider";
 import type { MessageKey } from "../../i18n/types";
-import staticLogo from "../../assets/open_director_logo.png";
+import staticLogo from "../../assets/xinge_director_logo.png";
 import welcomeCanvasZh from "../../assets/welcome/canvas-zh-CN.webp";
 import welcomeCanvasEn from "../../assets/welcome/canvas-en-US.webp";
 import { rememberedHarnessModel, rememberAgentSelection, restoreAgentSelection, separateApiModelSelection } from "../assistant/agentPreferences";

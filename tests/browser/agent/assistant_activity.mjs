@@ -348,11 +348,11 @@ try {
   await historySummary.click();
   await listed.last().locator(":scope > summary").click();
   await page.locator(".cw-chat-segment-calls img").first().waitFor();
-  assert.match(await page.locator(".cw-chat-segment-calls img").first().getAttribute("src"), /open_director_logo_anim/);
+  assert.match(await page.locator(".cw-chat-segment-calls img").first().getAttribute("src"), /xinge_director_logo_anim/);
   await listed.first().locator(":scope > summary").click();
   assert.ok((await page.locator('.cw-chat-segment-calls svg.cw-chat-tool-icon path').first().getAttribute("d")).includes("12 15h5"));
   await historySummary.click();
-  assert.match(await page.locator(".cw-chat-progress img").getAttribute("src"), /open_director_logo_anim/);
+  assert.match(await page.locator(".cw-chat-progress img").getAttribute("src"), /xinge_director_logo_anim/);
 
   const started = new Date(Date.now() - 65_000).toISOString();
   await render({ ...message(followed, "Writing the summary"), startedAt: started });

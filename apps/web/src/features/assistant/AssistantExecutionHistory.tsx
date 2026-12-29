@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import type { ChatMessage, ChatTool } from "../../backend/chat";
 import type { Translate } from "../../i18n/I18nProvider.tsx";
 import type { MessageKey } from "../../i18n/types.ts";
-import openDirectorLogo from "../../assets/open_director_logo.png";
-import openDirectorLogoAnimation from "../../assets/open_director_logo_anim.gif";
+import xingeDirectorLogo from "../../assets/xinge_director_logo.png";
+import xingeDirectorLogoAnimation from "../../assets/xinge_director_logo_anim.gif";
 import { CanvasIcon } from "../canvas/CanvasIcon";
 import { segmentProgress, toolCounts, toolKind } from "./assistantActivity.ts";
 import type { ActivitySegment, SegmentState } from "./assistantActivity.ts";
@@ -51,8 +51,8 @@ export function ToolIcon({ tool }: { tool: ChatTool }) {
     const running = tool.status === "running";
     return (
       <picture className="cw-chat-tool-icon is-logo" aria-hidden="true">
-        {running && <source media="(prefers-reduced-motion: reduce)" srcSet={openDirectorLogo} />}
-        <img src={running ? openDirectorLogoAnimation : openDirectorLogo} width={14} height={14} alt="" />
+        {running && <source media="(prefers-reduced-motion: reduce)" srcSet={xingeDirectorLogo} />}
+        <img src={running ? xingeDirectorLogoAnimation : xingeDirectorLogo} width={14} height={14} alt="" />
       </picture>
     );
   }

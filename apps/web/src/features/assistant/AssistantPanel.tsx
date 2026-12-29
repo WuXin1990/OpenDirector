@@ -1,6 +1,6 @@
 import { chatDocumentFormat, XLSX_MIME } from "../library/chatDocuments.ts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import openDirectorLogo from "../../assets/open_director_logo.png";
+import xingeDirectorLogo from "../../assets/xinge_director_logo.png";
 import {
   runtimeModels,
   type AgentRuntime,
@@ -771,7 +771,7 @@ export function AssistantPanel({
         {!displayed.messages.length && (
           <div className="cw-assistant-welcome">
             <div className="cw-assistant-avatar">
-              <img src={openDirectorLogo} alt="" />
+              <img src={xingeDirectorLogo} alt="" />
             </div>
             <h1>{t("assistant.panel.welcomeTitle")}</h1>
             <p>
@@ -822,7 +822,7 @@ export function AssistantPanel({
           >
             {message.role === "assistant" && (
               <div className="cw-assistant-message-heading">
-                {!collapsible && <img src={openDirectorLogo} width={20} height={20} alt="" />}
+                {!collapsible && <img src={xingeDirectorLogo} width={20} height={20} alt="" />}
                 {t("home.brand")}
                 {(() => {
                   const line = replyModelLine(message, chat.runtimes, headingCatalogs, t);

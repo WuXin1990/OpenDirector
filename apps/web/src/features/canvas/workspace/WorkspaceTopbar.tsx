@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 
-import openDirectorLogoAnimation from "../../../assets/open_director_logo_anim.gif";
+import xingeDirectorLogoAnimation from "../../../assets/xinge_director_logo_anim.gif";
 import { errorMessage } from "../../../backend/api.ts";
 import type { EditingState } from "../../../backend/editSession.ts";
 import { openWorkspaceProject, workspaceProjection } from "../../../backend/workspace";
@@ -123,7 +123,7 @@ export function WorkspaceTopbar({
         <button type="button" className="cw-home" onClick={onHome}
           disabled={!ready || switching || projectRenaming}
           title={t("home.title")} aria-label={t("home.title")}>
-          <img className="cw-brand" src={openDirectorLogoAnimation} alt={t("home.brand")} draggable={false} />
+          <img className="cw-brand" src={xingeDirectorLogoAnimation} alt={t("home.brand")} draggable={false} />
           <span>{t("home.title")}</span>
         </button>
         <ProjectSelector

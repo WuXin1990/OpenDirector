@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import logo from "../../assets/open_director_logo.png";
+import logo from "../../assets/xinge_director_logo.png";
 import { ProjectLibrary } from "./ProjectLibrary";
 import type { UnreadableWorkspaceProject, WorkspaceProject } from "../../backend/workspace";
 import { useI18n } from "../../i18n/I18nProvider";
