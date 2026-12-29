@@ -49,7 +49,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: WuXin1990/XinGeFilm
-          ref: 2a921a58b118808e0dede3f234803b04258645eb
+          ref: f88f609e327648c0ab75d5e8617b940d85e0acaa
           path: film-src
           persist-credentials: false
       - name: Build film studio UI and runtime
@@ -61,7 +61,7 @@ jobs:
           pnpm --filter openfilm run build:ui
           cd ..
           node scripts/assemble-film-runtime.mjs --source film-src \
-            --out apps/desktop/film-runtime --commit 2a921a58b118808e0dede3f234803b04258645eb
+            --out apps/desktop/film-runtime --commit f88f609e327648c0ab75d5e8617b940d85e0acaa
           test -s apps/desktop/film-runtime/manifest.json
       - name: Build desktop application
         env:
@@ -203,7 +203,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: WuXin1990/XinGeFilm
-          ref: 2a921a58b118808e0dede3f234803b04258645eb
+          ref: f88f609e327648c0ab75d5e8617b940d85e0acaa
           path: film-src
           persist-credentials: false
       - name: Build film studio UI and runtime
@@ -215,7 +215,7 @@ jobs:
           pnpm --filter openfilm run build:ui
           cd ..
           node scripts/assemble-film-runtime.mjs --source film-src \
-            --out apps/desktop/film-runtime --commit 2a921a58b118808e0dede3f234803b04258645eb
+            --out apps/desktop/film-runtime --commit f88f609e327648c0ab75d5e8617b940d85e0acaa
           test -s apps/desktop/film-runtime/manifest.json
       - name: Build Windows portable exe
         env:
