@@ -1,4 +1,4 @@
-name: OpenDirector release
+name: XinGeDirector release
 
 on:
   push:
@@ -32,9 +32,9 @@ jobs:
       release-tag: ${{ inputs.tag || github.ref_name }}
 
   wheels:
-    if: >-
-      inputs.source-run-id != '' ||
-      (github.repository == 'ThinkFlowLab/OpenDirector' && github.event_name == 'push' && !github.event.deleted)
+    # PyPI wheels were the upstream project's channel; this fork ships the
+    # desktop app only, so wheels run solely for source-run recovery.
+    if: inputs.source-run-id != ''
     uses: ./.github/workflows/pypi-wheels.yml
     with:
       release-tag: ${{ inputs.tag || github.ref_name }}
@@ -92,21 +92,6 @@ jobs:
             test -s "$installer.sha256"
           done
           sha256sum --check --strict ./*.sha256
-      - name: Pin the Compose asset to the source tag
-        if: github.repository == 'ThinkFlowLab/OpenDirector'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          root=$(gh api "repos/$GITHUB_REPOSITORY/contents?ref=$RELEASE_TAG" --jq '.[].name')
-          if grep -qx docker-compose.yml <<< "$root"; then
-            gh api "repos/$GITHUB_REPOSITORY/contents/docker-compose.yml?ref=$RELEASE_TAG" \
-              -H 'Accept: application/vnd.github.raw+json' > source.yml
-            grep -q 'ghcr.io/thinkflowlab/opendirector:latest' source.yml
-            sed "s|ghcr.io/thinkflowlab/opendirector:latest|ghcr.io/thinkflowlab/opendirector:$RELEASE_TAG|" \
-              source.yml > release-assets/docker-compose.yml
-          fi
       - name: Verify the wheel set before attaching it
         if: needs.wheels.result == 'success'
         env:

@@ -30,7 +30,7 @@ jobs:
         run: |
           version=$(node -p 'require("./apps/desktop/package.json").version')
           if [[ -n "$RELEASE_TAG" && "$RELEASE_TAG" != "v$version" ]] &&
-             ! [[ "$GITHUB_REPOSITORY" != "ThinkFlowLab/OpenDirector" &&
+             ! [[ "$GITHUB_REPOSITORY" != "WuXin1990/OpenDirector" &&
                   "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-desktop-test\.[0-9]+$ &&
                   "${RELEASE_TAG%-desktop-test.*}" = "v$version" ]]; then
             echo "::error::Expected a release tag matching v$version"
@@ -44,6 +44,24 @@ jobs:
           media="$RUNNER_TEMP/desktop-media"
           bash apps/desktop/scripts/ffmpeg-mac/fetch.sh "$media"
           echo "OPENDIRECTOR_FFMPEG_DIR=$media" >> "$GITHUB_ENV"
+      - name: Assemble built-in film studio runtime
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: WuXin1990/XinGeFilm
+          ref: 2a921a58b118808e0dede3f234803b04258645eb
+          path: film-src
+          persist-credentials: false
+      - name: Build film studio UI and runtime
+        shell: bash
+        run: |
+          corepack enable
+          cd film-src
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --filter openfilm run build:ui
+          cd ..
+          node scripts/assemble-film-runtime.mjs --source film-src \
+            --out apps/desktop/film-runtime --commit 2a921a58b118808e0dede3f234803b04258645eb
+          test -s apps/desktop/film-runtime/manifest.json
       - name: Build desktop application
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -51,7 +69,7 @@ jobs:
           npm ci --prefix apps/desktop
           npm run prepare:runtime --prefix apps/desktop
           npm run pack --prefix apps/desktop
-          app="apps/desktop/build/mac-arm64/OpenDirector.app"
+          app="apps/desktop/build/mac-arm64/心哥导演台.app"
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
       - name: Build and smoke-test DMG
@@ -61,23 +79,23 @@ jobs:
           mount="$RUNNER_TEMP/desktop-mount"
           installer="$PWD/apps/desktop/installer/macos"
           mkdir -p "$mount" release-assets
-          dmg="OpenDirector-v${DESKTOP_VERSION}-mac-arm64-adhoc.dmg"
+          dmg="XinGeDirector-v${DESKTOP_VERSION}-mac-arm64-adhoc.dmg"
           uv tool run --from 'dmgbuild==2.0.0' dmgbuild \
             -s "$installer/dmg-settings.py" \
-            -D "app=$PWD/apps/desktop/build/mac-arm64/OpenDirector.app" \
+            -D "app=$PWD/apps/desktop/build/mac-arm64/心哥导演台.app" \
             -D "background=$installer/background.png" \
-            OpenDirector "release-assets/$dmg"
+            心哥导演台 "release-assets/$dmg"
           hdiutil attach "release-assets/$dmg" -readonly -nobrowse -mountpoint "$mount"
           trap 'hdiutil detach "$mount"' EXIT
           test -s "$mount/.DS_Store"
           test -s "$mount/.background.tiff"
           cmp "$installer/启动帮助 Help.txt" "$mount/启动帮助 Help.txt"
           test "$(readlink "$mount/Applications")" = /Applications
-          installed=$(mktemp -d "$RUNNER_TEMP/desktop-install.XXXXXX")/OpenDirector.app
-          ditto "$mount/OpenDirector.app" "$installed"
+          installed=$(mktemp -d "$RUNNER_TEMP/desktop-install.XXXXXX")/心哥导演台.app
+          ditto "$mount/心哥导演台.app" "$installed"
           codesign --verify --deep --strict "$installed"
           bash apps/desktop/scripts/ffmpeg-mac/verify.sh "$installed/Contents/Resources/runtime/bin"
-          node apps/desktop/scripts/smoke.mjs "$installed/Contents/MacOS/OpenDirector"
+          node apps/desktop/scripts/smoke.mjs "$installed/Contents/MacOS/心哥导演台"
           codesign --verify --deep --strict "$installed"
           cd release-assets
           shasum -a 256 "$dmg" > "${dmg}.sha256"
@@ -120,7 +138,7 @@ jobs:
         run: |
           $version = node -p 'require("./apps/desktop/package.json").version'
           $tagPattern = '^v' + [regex]::Escape($version) + '$'
-          if ($env:GITHUB_REPOSITORY -ne 'ThinkFlowLab/OpenDirector') {
+          if ($env:GITHUB_REPOSITORY -ne 'WuXin1990/OpenDirector') {
             $tagPattern = '^v' + [regex]::Escape($version) + '(-desktop-test\.[0-9]+)?$'
           }
           if (($env:RELEASE_TAG -and $env:RELEASE_TAG -cnotmatch $tagPattern) -or (node -p process.arch) -ne '${{ matrix.arch }}') {
@@ -180,7 +198,25 @@ jobs:
         with:
           path: apps/desktop/node_modules
           key: ${{ steps.desktop-npm.outputs.cache-primary-key }}
-      - name: Build Windows installer
+      - name: Assemble built-in film studio runtime
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: WuXin1990/XinGeFilm
+          ref: 2a921a58b118808e0dede3f234803b04258645eb
+          path: film-src
+          persist-credentials: false
+      - name: Build film studio UI and runtime
+        shell: bash
+        run: |
+          corepack enable
+          cd film-src
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --filter openfilm run build:ui
+          cd ..
+          node scripts/assemble-film-runtime.mjs --source film-src \
+            --out apps/desktop/film-runtime --commit 2a921a58b118808e0dede3f234803b04258645eb
+          test -s apps/desktop/film-runtime/manifest.json
+      - name: Build Windows portable exe
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
@@ -192,62 +228,58 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Runtime preparation failed' }
           npm run ${{ matrix.pack_script }} --prefix apps/desktop
           if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
-      - name: Smoke-test installed application
+      - name: Smoke-test portable exe and unpacked layout
         env:
           OPENDIRECTOR_DESKTOP_SMOKE_CLIPBOARD: '1'
         run: |
-          $name = "OpenDirector-v$env:DESKTOP_VERSION-win-${{ matrix.arch }}-unsigned.exe"
-          $installer = Get-Item "apps/desktop/build/$name"
-          Write-Host "Windows installer bytes: $($installer.Length)"
-          $install = Join-Path $env:RUNNER_TEMP 'OpenDirector'
-          $setup = Start-Process -FilePath $installer.FullName -ArgumentList "/S /D=$install" -Wait -PassThru
-          if ($setup.ExitCode -ne 0) { throw "Installer failed: $($setup.ExitCode)" }
-          $locales = @(Get-ChildItem "$install/locales/*.pak" | Sort-Object Name | ForEach-Object Name)
-          Write-Host "Installed locales: $locales"
-          if (($locales -join ',') -cne 'en-US.pak,zh-CN.pak') { throw 'Unexpected installed languages' }
-          $rt = Join-Path $install 'resources/runtime'
-          $python = Join-Path $rt (Get-Content "$rt/manifest.json" | ConvertFrom-Json).python
-          & $python -I -B -X utf8 apps/desktop/scripts/smoke_directories.py
-          if ($LASTEXITCODE -ne 0) { throw 'Installed directory recovery failed' }
-          npm install --prefix "$env:RUNNER_TEMP/browser" --no-save --no-package-lock playwright-core@1.58.2
-          if ($LASTEXITCODE -ne 0) { throw 'Browser driver installation failed' }
-          $env:PLAYWRIGHT_MODULE = "$env:RUNNER_TEMP/browser/node_modules/playwright-core/index.mjs"
-          & $python -I -B -X utf8 apps/desktop/scripts/smoke_moss.py (Join-Path $install 'OpenDirector.exe') ${{ matrix.arch }}
-          if ($LASTEXITCODE -ne 0) { throw 'Installed MOSS deployment or restart failed' }
-          if ('${{ matrix.arch }}' -eq 'x64') {
-            & $python -I -B -X utf8 apps/desktop/scripts/ffmpeg-win/verify.py "$rt/bin" "$env:RUNNER_TEMP/baseline.exe"
-          } else {
-            & $python -I -B -X utf8 apps/desktop/scripts/ffmpeg-win/verify.py "$rt/bin"
+          $name = "XinGeDirector-v$env:DESKTOP_VERSION-win-${{ matrix.arch }}-portable.exe"
+          $portable = Get-Item "apps/desktop/build/$name"
+          Write-Host "Windows portable exe bytes: $($portable.Length)"
+          # The same build unpacked, for layout checks the single file hides:
+          # resources/film is the built-in 成片工坊 runtime.
+          Push-Location apps/desktop
+          npx electron-builder --win dir --${{ matrix.arch }}
+          if ($LASTEXITCODE -ne 0) { throw 'Unpacked layout build failed' }
+          Pop-Location
+          $unpacked = Get-ChildItem apps/desktop/build -Directory |
+            Where-Object Name -like 'win*unpacked' | Select-Object -First 1
+          if (-not (Test-Path (Join-Path $unpacked.FullName 'resources/film/manifest.json'))) {
+            throw 'Built-in film studio runtime missing from package'
           }
-          if ($LASTEXITCODE -ne 0) { throw 'Installed media verification failed' }
-          node apps/desktop/scripts/smoke.mjs (Join-Path $install 'OpenDirector.exe')
-          if ($LASTEXITCODE -ne 0) { throw 'Installed application smoke test failed' }
-          $uninstaller = Get-Item (Join-Path $install 'Uninstall OpenDirector.exe')
-          $removal = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait -PassThru
-          if ($removal.ExitCode -ne 0 -or (Test-Path (Join-Path $install 'OpenDirector.exe'))) {
-            throw 'Uninstall failed'
+          node apps/desktop/scripts/smoke.mjs (Join-Path $unpacked.FullName '心哥导演台.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'Unpacked application smoke test failed' }
+          # Portable: double-click form, data beside the exe, no installation.
+          $portableDir = Join-Path $env:RUNNER_TEMP 'XinGeDirector-portable'
+          New-Item -ItemType Directory -Path $portableDir -Force | Out-Null
+          $exe = Join-Path $portableDir $name
+          Copy-Item $portable.FullName $exe
+          $run = Start-Process -FilePath $exe -ArgumentList '--smoke' -PassThru
+          if (-not $run.WaitForExit(240000)) { $run.Kill(); throw 'Portable exe smoke timed out' }
+          if ($run.ExitCode -ne 0) { throw "Portable exe smoke failed: $($run.ExitCode)" }
+          if (-not (Test-Path (Join-Path $portableDir 'data'))) {
+            throw 'Portable data folder was not created beside the exe'
           }
           New-Item -ItemType Directory -Path release-assets | Out-Null
-          Copy-Item $installer.FullName release-assets
-          $hash = (Get-FileHash -Algorithm SHA256 $installer.FullName).Hash.ToLowerInvariant()
+          Copy-Item $portable.FullName release-assets
+          $hash = (Get-FileHash -Algorithm SHA256 $portable.FullName).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText((Join-Path (Get-Location) "release-assets/$name.sha256"), "$hash  $name`n")
       - name: Verify DSH restart and custom project retention through Windows uninstall and reinstall
         if: inputs.release-tag == '' && matrix.arch == 'x64'
         run: |
           npm ci --prefix plugins/deepseek-harness --ignore-scripts
           if ($LASTEXITCODE -ne 0) { throw 'DSH dependency installation failed' }
-          node plugins/deepseek-harness/test/windows-desktop-smoke.mjs "release-assets/OpenDirector-v$env:DESKTOP_VERSION-win-x64-unsigned.exe"
+          node plugins/deepseek-harness/test/windows-desktop-smoke.mjs "release-assets/XinGeDirector-v$env:DESKTOP_VERSION-win-x64-portable.exe"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.artifact }}
           path: release-assets/
           compression-level: 0
           if-no-files-found: error
-      - name: Preserve the unsigned PR installer for failure diagnosis
-        if: failure() && github.event_name == 'pull_request' && hashFiles('apps/desktop/build/*-unsigned.exe') != ''
+      - name: Preserve the PR portable exe for failure diagnosis
+        if: failure() && github.event_name == 'pull_request' && hashFiles('apps/desktop/build/*-portable.exe') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.diagnostic }}
-          path: apps/desktop/build/*-win-${{ matrix.arch }}-unsigned.exe
+          path: apps/desktop/build/*-win-${{ matrix.arch }}-portable.exe
           compression-level: 0
           retention-days: 3
