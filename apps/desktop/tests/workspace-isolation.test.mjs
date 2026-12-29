@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { IMPORT_MARKER, importLegacyWorkspace, isolatedHostEnv, legacyWorkspace, portableExeDir } from '../src/workspace-isolation.mjs';
+import { IMPORT_MARKER, importLegacyWorkspace, exeDataDir, isolatedHostEnv, legacyWorkspace, portableExeDir } from '../src/workspace-isolation.mjs';
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'xinge-isolation-'));
@@ -73,4 +73,21 @@ test('portable exe dir resolves from wrapper variables, else reports missing', (
   assert.equal(fromFile.source, 'PORTABLE_EXECUTABLE_FILE');
   assert.ok(fromFile.dir.endsWith('app'));
   assert.deepEqual(portableExeDir({}), { dir: null, source: null });
+});
+
+test('folder form puts data beside the exe without wrapper variables', () => {
+  assert.deepEqual(
+    exeDataDir({ env: {}, platform: 'win32', tempDir: 'C:\\Users\\x\\AppData\\Local\\Temp',
+      execPath: 'F:\\心哥导演台\\心哥导演台.exe' }),
+    { dir: 'F:\\心哥导演台', source: 'execPath' });
+  // Portable inner exe extracted to temp: no wrapper vars, no data in temp.
+  assert.deepEqual(
+    exeDataDir({ env: {}, platform: 'win32', tempDir: 'C:\\Users\\x\\AppData\\Local\\Temp',
+      execPath: 'C:\\Users\\x\\AppData\\Local\\Temp\\abc123\\心哥导演台.exe' }),
+    { dir: null, source: null });
+  // Wrapper variables win over execPath.
+  assert.deepEqual(
+    exeDataDir({ env: { PORTABLE_EXECUTABLE_DIR: 'F:\\app' }, platform: 'win32',
+      tempDir: 'C:\\Temp', execPath: 'C:\\Temp\\x\\心哥导演台.exe' }),
+    { dir: 'F:\\app', source: 'PORTABLE_EXECUTABLE_DIR' });
 });

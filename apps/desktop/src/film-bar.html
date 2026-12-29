@@ -20,9 +20,13 @@
   document.getElementById('title').textContent = label.title || '成片工坊';
   document.getElementById('ret').textContent = label.ret || '回传成片到导演台';
   if (label.captionPad) document.body.style.paddingRight = label.captionPad + 'px';
-  document.getElementById('back').onclick = () => window.filmBar.back();
-  document.getElementById('ret').onclick = () => window.filmBar.returnFilm();
-  window.filmBar.onState(state => {
+  // Prefer the preload bridge; if it never ran, fall back to a navigation
+  // the main process intercepts. Either path must switch views.
+  document.getElementById('back').onclick = () =>
+    window.filmBar ? window.filmBar.back() : location.href = 'xingebar://back';
+  document.getElementById('ret').onclick = () =>
+    window.filmBar ? window.filmBar.returnFilm() : location.href = 'xingebar://return';
+  window.filmBar?.onState(state => {
     document.getElementById('note').textContent = state.noFilm ? (label.none || '') : '';
   });
 </script>

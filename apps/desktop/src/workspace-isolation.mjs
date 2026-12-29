@@ -7,7 +7,7 @@
 // and, on first run, copies existing projects and model settings over from
 // the legacy shared workspace. The legacy copy is never modified or deleted.
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve, win32 } from 'node:path';
 
 export const IMPORT_MARKER = '.xingedirector-imported.json';
@@ -114,5 +114,28 @@ export function portableExeDir(env = process.env) {
   if (env.PORTABLE_EXECUTABLE_DIR) return { dir: env.PORTABLE_EXECUTABLE_DIR, source: 'PORTABLE_EXECUTABLE_DIR' };
   if (env.PORTABLE_EXECUTABLE_FILE) { const file = env.PORTABLE_EXECUTABLE_FILE;
     return { dir: file.includes('\\') ? win32.dirname(file) : dirname(file), source: 'PORTABLE_EXECUTABLE_FILE' }; }
+  return { dir: null, source: null };
+}
+
+// Where data/ goes beside the exe, in priority order:
+// 1. Portable wrapper variables (single-file portable form).
+// 2. Folder form (win-unpacked zip): the exe itself sits in the app folder,
+//    so its own directory is the answer — no wrapper variables involved.
+//    The portable inner exe also runs unpacked, but from a temp extraction
+//    directory; that case must NOT put data in temp, so an execPath under
+//    the temp dir only counts when the wrapper variables named the real
+//    portable exe location (case 1).
+export function exeDataDir({ env = process.env, execPath = process.execPath,
+  platform = process.platform, tempDir = tmpdir() } = {}) {
+  const portable = portableExeDir(env);
+  if (portable.dir) return portable;
+  if (platform === 'win32' && execPath) {
+    const norm = value => win32.resolve(value).toLowerCase();
+    const exe = norm(execPath);
+    const temp = norm(tempDir);
+    if (!exe.startsWith(temp.endsWith('\\') ? temp : `${temp}\\`)) {
+      return { dir: win32.dirname(execPath), source: 'execPath' };
+    }
+  }
   return { dir: null, source: null };
 }

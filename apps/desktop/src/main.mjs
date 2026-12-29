@@ -18,7 +18,7 @@ import { showCommandGuide } from './command-guide.mjs';
 import { permissionGranted } from './permissions.mjs';
 import { buildFilmOpenUrl, directorReturnLinkFromArgv, landFilmProject, receiveReturnedFilm } from './xingefilm-bridge.mjs';
 import { createFilmStudio, filmRuntimeDiagnosis, prepareFilmReturn } from './film-studio.mjs';
-import { importLegacyWorkspace, isolatedHostEnv, legacyWorkspace, portableExeDir } from './workspace-isolation.mjs';
+import { exeDataDir, importLegacyWorkspace, isolatedHostEnv, legacyWorkspace } from './workspace-isolation.mjs';
 
 app.setName('心哥导演台');
 const desktopChrome = ['darwin', 'win32'].includes(process.platform);
@@ -32,7 +32,7 @@ const isolated = process.env.OPENDIRECTOR_DESKTOP_DATA;
 // Installed builds use their own XinGeDirector userData directory so a
 // separately installed OpenDirector cannot share the single-instance lock,
 // logs or workspace with 心哥导演台.
-const portable = portableExeDir();
+const portable = exeDataDir();
 const portableDir = portable.dir;
 let portableData = null;
 let portableDataError = null;
@@ -43,9 +43,9 @@ if (!isolated && portableDir) {
     writeFileSync(join(portableData, '.write-test'), '');
   } catch (error) { portableData = null; portableDataError = error; }
 }
-// Packaged Windows build without the portable wrapper variables means the
-// inner exe was launched directly: data cannot go beside the exe. Never fall
-// back silently — the user must see where data actually is.
+// Packaged Windows build with neither wrapper variables nor a folder-form
+// exe path (temp extraction without the wrapper) cannot put data beside the
+// exe. Never fall back silently — the user must see where data actually is.
 const portableEnvMissing = !isolated && !portableDir && app.isPackaged && process.platform === 'win32';
 app.setPath('userData', isolated ?? portableData ?? join(app.getPath('appData'), 'XinGeDirector'));
 protocol.registerSchemesAsPrivileged([{ scheme: 'opendirector', privileges: {
@@ -274,8 +274,8 @@ ipcMain.handle('desktop:film-show', async event => {
 ipcMain.on('desktop:film-hide', event => {
   if (event.sender === filmBarView?.webContents) hideFilmStudio();
 });
-ipcMain.on('desktop:film-return', event => {
-  if (event.sender !== filmBarView?.webContents || !filmProjectPath) return;
+function returnFilmFromBar() {
+  if (!filmProjectPath) return;
   void (async () => {
     const link = await prepareFilmReturn(filmProjectPath).catch(() => null);
     if (!link) {
@@ -285,6 +285,9 @@ ipcMain.on('desktop:film-return', event => {
     hideFilmStudio();
     queueReturnedFilm(link);
   })();
+}
+ipcMain.on('desktop:film-return', event => {
+  if (event.sender === filmBarView?.webContents) returnFilmFromBar();
 });
 ipcMain.on('desktop:film-returned-ready', event => {
   if (!trusted(event)) return;
@@ -338,6 +341,18 @@ async function showFilmStudio(url) {
       contextIsolation: true, sandbox: true } });
     filmBarView.webContents.on('console-message', (_event, _level, message) =>
       log.write(`Film bar: ${message}\n`));
+    filmBarView.webContents.on('preload-error', (_event, preloadPath, error) =>
+      log.write(`Film bar preload failed (${preloadPath}): ${error.message}\n`));
+    // Navigation fallback: the bar buttons also navigate to xingebar://…
+    // so back/return work even if the preload bridge never runs (the
+    // real-machine failure mode twice now). Intercept, never actually load.
+    filmBarView.webContents.on('will-navigate', (event, target) => {
+      if (target.startsWith('xingebar://back')) { event.preventDefault(); hideFilmStudio(); }
+      else if (target.startsWith('xingebar://return')) {
+        event.preventDefault();
+        returnFilmFromBar();
+      }
+    });
     filmView.webContents.on('before-input-event', (event, input) => {
       if (input.type === 'keyDown' && input.key === 'Escape') { event.preventDefault(); hideFilmStudio(); }
     });
@@ -470,7 +485,7 @@ async function start() {
     const detail = portableDataError
       ? text().portableDataFailed.replace('{path}', join(portableDir, 'data')).replace('{error}', portableDataError.message)
       : text().portableEnvMissing;
-    void dialog.showMessageBox({ type: 'warning', title: text().app,
+    void dialog.showMessageBox(splash && !splash.isDestroyed() ? splash : undefined, { type: 'warning', title: text().app,
       message: text().portableDataFallback.replace('{path}', userData), detail,
       buttons: [text().close] });
   }
