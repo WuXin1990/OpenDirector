@@ -12,10 +12,16 @@
 //   node/node[.exe] the Node.js running this script, copied
 //   openfilm/       studio/server + studio/ui/dist + src + plugins (from the
 //                   repository root, as upstream's bundle-plugins does) +
-//                   library + notices; test files and node_modules left out
+//                   library + notices + node_modules with the package's
+//                   production dependencies (dereferenced from the pnpm
+//                   install; the Studio server require.resolve()s them at
+//                   startup, e.g. @mediapipe/tasks-vision in
+//                   src/vision-assets.mjs, so leaving them out kills the
+//                   sidecar). Test files left out.
 //   ffmpeg/         only when --ffmpeg-dir names a folder with ffmpeg/ffprobe
 //                   (otherwise the shell puts its own runtime/bin on PATH)
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { basename, join, resolve } from 'node:path';
 
 const args = process.argv.slice(2);
@@ -70,6 +76,37 @@ copy(join(pkg, 'studio', 'ui', 'dist'), join(out, 'openfilm', 'studio', 'ui', 'd
 copy(join(source, 'plugins'), join(out, 'openfilm', 'plugins'), from =>
   skip(from) && basename(from) !== 'scripts');
 copy(join(source, 'LICENSE'), join(out, 'openfilm', 'LICENSE'));
+
+// Production dependencies, copied dereferenced (pnpm links them into
+// <root>/node_modules/.pnpm; a copied symlink would point outside the exe).
+// Walk transitive dependencies too so a future upstream dep with its own
+// deps does not become the next MODULE_NOT_FOUND.
+const filmPkg = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
+const depRoots = [join(pkg, 'node_modules'), join(source, 'node_modules')];
+const copiedDeps = new Set();
+const copyDep = name => {
+  if (copiedDeps.has(name)) return;
+  copiedDeps.add(name);
+  const from = depRoots.map(root => join(root, name)).find(dir => existsSync(join(dir, 'package.json')));
+  if (!from) {
+    throw new Error(`Film runtime dependency ${name} not found under ${depRoots.join(' or ')}; run pnpm install in the XinGeFilm checkout first`);
+  }
+  cpSync(realpathSync(from), join(out, 'openfilm', 'node_modules', name), { recursive: true, dereference: true });
+  const depPkg = JSON.parse(readFileSync(join(from, 'package.json'), 'utf8'));
+  for (const child of Object.keys(depPkg.dependencies ?? {})) copyDep(child);
+};
+for (const name of Object.keys(filmPkg.dependencies ?? {})) copyDep(name);
+
+// Self-check: every production dependency must resolve from the assembled
+// package exactly as the Studio server will resolve it. Fail here, in the
+// assemble step, instead of shipping a sidecar that dies on first open.
+const resolveFromFilm = createRequire(join(out, 'openfilm', 'package.json'));
+for (const name of copiedDeps) {
+  try { resolveFromFilm.resolve(name); } catch {
+    throw new Error(`Film runtime dependency ${name} does not resolve from ${join(out, 'openfilm')}`);
+  }
+}
+console.log(`Film runtime dependencies bundled: ${[...copiedDeps].sort().join(', ')}`);
 
 const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
 cpSync(process.execPath, join(out, 'node', nodeName));
