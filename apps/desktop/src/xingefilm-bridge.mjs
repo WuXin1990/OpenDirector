@@ -190,13 +190,15 @@ async function requireFile(path, label) {
 }
 
 /**
- * Land the exported package under ~/XinGeFilm Projects/<title>-<timestamp>/
+ * Land the exported package under <baseDir>/<title>-<timestamp>/ (the shell
+ * passes userData/film-projects so portable data stays beside the exe; the
+ * legacy ~/XinGeFilm Projects default remains for tests/tools).
  * and ask 心哥成片台 to open it. The one-time token in
  * exchange/open-request.json proves the request came from this export.
  * If launching fails the unpacked project stays on disk and the error
  * names its path, so the user can open the folder manually.
  */
-export async function landFilmProject(request, { homeDir, now = new Date(), uuid = randomUUID }) {
+export async function landFilmProject(request, { homeDir, baseDir, now = new Date(), uuid = randomUUID }) {
   const title = request?.title;
   const zip = request?.zip;
   if (typeof title !== 'string' || title.length > 500) {
@@ -210,7 +212,7 @@ export async function landFilmProject(request, { homeDir, now = new Date(), uuid
   }
   parseFilmZip(buffer);
 
-  const base = join(homeDir, 'XinGeFilm Projects');
+  const base = baseDir ?? join(homeDir, 'XinGeFilm Projects');
   await mkdir(base, { recursive: true });
   const name = filmProjectDirName(title, now);
   let destination = join(base, name);
@@ -335,10 +337,10 @@ function insideDirectory(directory, target) {
  * ~/XinGeDirector Returns/. Any mismatch rejects without copying: the link
  * alone is never trusted, because any web page can fire the protocol.
  */
-export async function receiveReturnedFilm(url, { homeDir, now = new Date(), uuid = randomUUID } = {}) {
+export async function receiveReturnedFilm(url, { homeDir, baseDir, now = new Date(), uuid = randomUUID } = {}) {
   const link = parseDirectorReturnUrl(url);
   if (!link) throw new Error('Returned film link is invalid');
-  if (!homeDir) throw new Error('Returned film destination is unavailable');
+  if (!homeDir && !baseDir) throw new Error('Returned film destination is unavailable');
 
   const projectInfo = await lstat(link.project).catch(() => null);
   if (!projectInfo?.isDirectory()) throw new Error('Returned film project is missing');
@@ -399,7 +401,7 @@ export async function receiveReturnedFilm(url, { homeDir, now = new Date(), uuid
 
   const title = sanitizeProjectTitle(
     request.title.replace(/\.(?:mp4|mov|webm)$/i, '') || basename(request.file, extension));
-  const base = join(homeDir, 'XinGeDirector Returns');
+  const base = baseDir ?? join(homeDir, 'XinGeDirector Returns');
   let destination;
   let receiptPath;
   try {

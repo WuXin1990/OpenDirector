@@ -10,7 +10,8 @@
 // this. Layout produced (the contract apps/desktop/src/film-studio.mjs reads):
 //   manifest.json   { version: 1, commit, node, server }
 //   node/node[.exe] the Node.js running this script, copied
-//   openfilm/       studio/server + studio/ui/dist + src + plugins (from the
+//   node_modules/openfilm/
+//                   studio/server + studio/ui/dist + src + plugins (from the
 //                   repository root, as upstream's bundle-plugins does) +
 //                   library + notices + node_modules with the package's
 //                   production dependencies (dereferenced from the pnpm
@@ -45,7 +46,14 @@ for (const required of ['package.json', 'studio/server/main.mjs', 'studio/ui/dis
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'node'), { recursive: true });
-mkdirSync(join(out, 'openfilm'), { recursive: true });
+// The package must sit under node_modules/ exactly as in upstream's own
+// bundle: plugins import bare specifiers like 'openfilm/plugin-server',
+// which Node resolves by walking up to a node_modules/openfilm folder.
+// A flat openfilm/ folder leaves those imports unresolvable, the film
+// plugin's server hooks silently never load, and opening any project in
+// 成片工坊 fails with "Studio did not return the project."
+const pkgOut = join(out, 'node_modules', 'openfilm');
+mkdirSync(pkgOut, { recursive: true });
 
 const skip = from => {
   const name = basename(from);
@@ -58,25 +66,25 @@ const copy = (from, to, filter = skip) => {
 
 for (const file of ['package.json', 'product.json', 'openfilm.schema.json',
   'SYSTEM_PROMPT.md', 'THIRD_PARTY_NOTICES.md', 'TRADEMARK.md', 'README.md']) {
-  copy(join(pkg, file), join(out, 'openfilm', file));
+  copy(join(pkg, file), join(pkgOut, file));
 }
 for (const dir of ['bin', 'src', 'licenses']) {
-  copy(join(pkg, dir), join(out, 'openfilm', dir));
+  copy(join(pkg, dir), join(pkgOut, dir));
 }
 // Library media ships except the heavy/generated parts upstream excludes.
-copy(join(pkg, 'library'), join(out, 'openfilm', 'library'), from =>
+copy(join(pkg, 'library'), join(pkgOut, 'library'), from =>
   skip(from) && !['voices', 'pairs', 'models', 'vectors.i8', 'vectors.json'].includes(basename(from)));
-mkdirSync(join(out, 'openfilm', 'studio'), { recursive: true });
-copy(join(pkg, 'studio', 'server'), join(out, 'openfilm', 'studio', 'server'));
-copy(join(pkg, 'studio', 'client.mjs'), join(out, 'openfilm', 'studio', 'client.mjs'));
-copy(join(pkg, 'studio', 'plugin-command.mjs'), join(out, 'openfilm', 'studio', 'plugin-command.mjs'));
-mkdirSync(join(out, 'openfilm', 'studio', 'ui'), { recursive: true });
-copy(join(pkg, 'studio', 'ui', 'dist'), join(out, 'openfilm', 'studio', 'ui', 'dist'));
+mkdirSync(join(pkgOut, 'studio'), { recursive: true });
+copy(join(pkg, 'studio', 'server'), join(pkgOut, 'studio', 'server'));
+copy(join(pkg, 'studio', 'client.mjs'), join(pkgOut, 'studio', 'client.mjs'));
+copy(join(pkg, 'studio', 'plugin-command.mjs'), join(pkgOut, 'studio', 'plugin-command.mjs'));
+mkdirSync(join(pkgOut, 'studio', 'ui'), { recursive: true });
+copy(join(pkg, 'studio', 'ui', 'dist'), join(pkgOut, 'studio', 'ui', 'dist'));
 // Plugins live at the repository root and are bundled into the package,
 // exactly as upstream's scripts/bundle-plugins.mjs does for its own builds.
-copy(join(source, 'plugins'), join(out, 'openfilm', 'plugins'), from =>
+copy(join(source, 'plugins'), join(pkgOut, 'plugins'), from =>
   skip(from) && basename(from) !== 'scripts');
-copy(join(source, 'LICENSE'), join(out, 'openfilm', 'LICENSE'));
+copy(join(source, 'LICENSE'), join(pkgOut, 'LICENSE'));
 
 // Production dependencies, copied dereferenced (pnpm links them into
 // <root>/node_modules/.pnpm; a copied symlink would point outside the exe).
@@ -134,14 +142,14 @@ const isTypesOnly = (name, depPkg) => {
   if (entries.some(entry => !entry.endsWith('.d.ts'))) return false;
   return Boolean(depPkg.types || depPkg.typings || entries.length);
 };
-// Flatten into openfilm/node_modules; a name already present at a different
+// Flatten into node_modules/openfilm/node_modules; a name already present at a different
 // version nests under its parent instead of silently winning/losing.
 // Breadth-first so direct dependencies claim the top level before transitive
 // ones are considered.
 const flatDeps = new Map(); // name -> version at openfilm/node_modules/<name>
 const bundled = []; // { name, parentOut } for the self-check
 const queue = Object.keys(filmPkg.dependencies ?? {})
-  .map(name => ({ name, parentDir: pkg, parentOut: join(out, 'openfilm') }));
+  .map(name => ({ name, parentDir: pkg, parentOut: pkgOut }));
 while (queue.length) {
   const { name, parentDir, parentOut } = queue.shift();
   if (name.startsWith('@types/')) {
@@ -160,7 +168,7 @@ while (queue.length) {
   const flatVersion = flatDeps.get(name);
   let dest;
   if (flatVersion === undefined) {
-    dest = join(out, 'openfilm', 'node_modules', name);
+    dest = join(pkgOut, 'node_modules', name);
     flatDeps.set(name, depPkg.version);
   } else if (flatVersion === depPkg.version) {
     bundled.push({ name, parentOut });
@@ -217,6 +225,16 @@ for (const { name, parentOut } of bundled) {
     throw new Error(`Film runtime dependency ${name} does not resolve from ${parentOut}`);
   }
 }
+// Self-check the plugin bare imports too: 'openfilm/plugin-server' must
+// resolve from a bundled plugin folder, or project opening breaks silently.
+const pluginProbe = join(pkgOut, 'plugins', 'film', 'package.json');
+if (existsSync(pluginProbe)) {
+  try {
+    createRequire(pluginProbe).resolve('openfilm/plugin-server');
+  } catch {
+    throw new Error('openfilm/plugin-server does not resolve from the bundled film plugin; assembly layout is wrong');
+  }
+}
 console.log(`Film runtime dependencies bundled: ${[...flatDeps.keys()].sort().join(', ')}`);
 
 const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
@@ -226,6 +244,6 @@ if (ffmpegDir) copy(resolve(ffmpegDir), join(out, 'ffmpeg'), () => true);
 const version = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version;
 writeFileSync(join(out, 'manifest.json'), JSON.stringify({
   version: 1, commit, filmVersion: version,
-  node: `node/${nodeName}`, server: 'openfilm/studio/server/main.mjs',
+  node: `node/${nodeName}`, server: 'node_modules/openfilm/studio/server/main.mjs',
 }, null, 2) + '\n');
 console.log(`Film runtime assembled at ${out} (XinGeFilm ${version}${commit ? ` @ ${commit}` : ''})`);

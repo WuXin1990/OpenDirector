@@ -8,7 +8,7 @@
 // the legacy shared workspace. The legacy copy is never modified or deleted.
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve, win32 } from 'node:path';
 
 export const IMPORT_MARKER = '.xingedirector-imported.json';
 
@@ -96,5 +96,23 @@ export function isolatedHostEnv(env, userData, log = () => {}) {
     }
   }
   result.OPENDIRECTOR_DESKTOP_DATA = userData;
+  // Model/cache storage also stays inside the data folder: a portable copy
+  // must not scatter gigabytes into ~/.cache or a shared Hugging Face home.
+  result.HF_HOME = join(userData, 'huggingface');
+  result.HF_HUB_CACHE = join(userData, 'huggingface', 'hub');
+  result.XDG_CACHE_HOME = join(userData, 'cache');
   return result;
+}
+
+// Where the portable exe lives. electron-builder's NSIS portable wrapper sets
+// PORTABLE_EXECUTABLE_DIR (and PORTABLE_EXECUTABLE_FILE) for the child; if the
+// wrapper is bypassed (inner exe run directly, AV sandbox, shortcut to the
+// extracted copy) neither is present and data would silently land in AppData.
+// Resolve from either variable and report which one was used so the shell can
+// warn instead of falling back silently.
+export function portableExeDir(env = process.env) {
+  if (env.PORTABLE_EXECUTABLE_DIR) return { dir: env.PORTABLE_EXECUTABLE_DIR, source: 'PORTABLE_EXECUTABLE_DIR' };
+  if (env.PORTABLE_EXECUTABLE_FILE) { const file = env.PORTABLE_EXECUTABLE_FILE;
+    return { dir: file.includes('\\') ? win32.dirname(file) : dirname(file), source: 'PORTABLE_EXECUTABLE_FILE' }; }
+  return { dir: null, source: null };
 }

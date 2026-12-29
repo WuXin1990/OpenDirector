@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { IMPORT_MARKER, importLegacyWorkspace, isolatedHostEnv, legacyWorkspace } from '../src/workspace-isolation.mjs';
+import { IMPORT_MARKER, importLegacyWorkspace, isolatedHostEnv, legacyWorkspace, portableExeDir } from '../src/workspace-isolation.mjs';
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'xinge-isolation-'));
@@ -62,4 +62,15 @@ test('host env isolates data dir and drops inherited workspace overrides', () =>
   assert.equal('OPENDIRECTOR_ROOT' in env, false);
   assert.equal('OPENDIRECTOR_PROJECT_HOME' in env, false);
   assert.equal(env.PATH, 'p');
+  assert.ok(env.HF_HOME.endsWith('huggingface'));
+  assert.ok(env.XDG_CACHE_HOME.endsWith('cache'));
+});
+
+test('portable exe dir resolves from wrapper variables, else reports missing', () => {
+  assert.deepEqual(portableExeDir({ PORTABLE_EXECUTABLE_DIR: 'F:\\app' }),
+    { dir: 'F:\\app', source: 'PORTABLE_EXECUTABLE_DIR' });
+  const fromFile = portableExeDir({ PORTABLE_EXECUTABLE_FILE: 'F:\\app\\XinGeDirector.exe' });
+  assert.equal(fromFile.source, 'PORTABLE_EXECUTABLE_FILE');
+  assert.ok(fromFile.dir.endsWith('app'));
+  assert.deepEqual(portableExeDir({}), { dir: null, source: null });
 });

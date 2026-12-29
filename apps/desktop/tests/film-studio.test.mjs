@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { spawn } from 'node:child_process';
 import {
   createFilmStudio, filmRuntimeDiagnosis, filmRuntimeLayout, findLatestRenderedFilm, prepareFilmReturn,
 } from '../src/film-studio.mjs';
@@ -119,4 +120,25 @@ test('latest rendered film and return request preparation', async t => {
   assert.equal(request.file, 'exports/film.mp4');
   assert.equal(request.title, '测试片');
   assert.match(request.sha256, /^[0-9a-f]{64}$/);
+});
+
+test('sidecar env is isolated from an installed original OpenFilm', async t => {
+  const { runtimeDir, dataDir } = fakeRuntime(t);
+  let seen;
+  const studio = createFilmStudio({
+    runtimeDir, dataDir,
+    env: { ...process.env, OPENFILM_HOME: 'C:\\Users\\x\\.openfilm',
+      OPENFILM_LIBRARY: 'C:\\Users\\x\\Videos\\OpenFilm\\Projects',
+      OPENFILM_API_KEY: 'original-key' },
+    spawnImpl: (cmd, args, options) => { seen = options.env; return spawn(cmd, args, options); },
+  });
+  t.after(() => studio.stop());
+  await studio.ensureStarted();
+  assert.equal(seen.OPENFILM_HOME, dataDir);
+  assert.equal(seen.OPENFILM_SHARED_HOME, dataDir);
+  assert.equal(seen.OPENFILM_LIBRARY, join(dataDir, 'Projects'));
+  assert.equal(seen.OPENFILM_SAVED, join(dataDir, 'Saved'));
+  assert.equal(seen.OPENFILM_EXPORTS, join(dataDir, 'exports'));
+  assert.equal('OPENFILM_API_KEY' in seen, false);
+  await studio.stop();
 });

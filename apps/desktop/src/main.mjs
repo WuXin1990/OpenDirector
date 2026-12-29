@@ -4,6 +4,7 @@ import { createReadStream, createWriteStream, mkdirSync, readFileSync, writeFile
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { join, dirname, extname } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { migrationWizard } from './migration-wizard.mjs';
@@ -17,7 +18,7 @@ import { showCommandGuide } from './command-guide.mjs';
 import { permissionGranted } from './permissions.mjs';
 import { buildFilmOpenUrl, directorReturnLinkFromArgv, landFilmProject, receiveReturnedFilm } from './xingefilm-bridge.mjs';
 import { createFilmStudio, filmRuntimeDiagnosis, prepareFilmReturn } from './film-studio.mjs';
-import { importLegacyWorkspace, isolatedHostEnv, legacyWorkspace } from './workspace-isolation.mjs';
+import { importLegacyWorkspace, isolatedHostEnv, legacyWorkspace, portableExeDir } from './workspace-isolation.mjs';
 
 app.setName('心哥导演台');
 const desktopChrome = ['darwin', 'win32'].includes(process.platform);
@@ -31,15 +32,21 @@ const isolated = process.env.OPENDIRECTOR_DESKTOP_DATA;
 // Installed builds use their own XinGeDirector userData directory so a
 // separately installed OpenDirector cannot share the single-instance lock,
 // logs or workspace with 心哥导演台.
-const portableDir = process.env.PORTABLE_EXECUTABLE_DIR;
+const portable = portableExeDir();
+const portableDir = portable.dir;
 let portableData = null;
+let portableDataError = null;
 if (!isolated && portableDir) {
   try {
     portableData = join(portableDir, 'data');
     mkdirSync(portableData, { recursive: true });
     writeFileSync(join(portableData, '.write-test'), '');
-  } catch { portableData = null; }
+  } catch (error) { portableData = null; portableDataError = error; }
 }
+// Packaged Windows build without the portable wrapper variables means the
+// inner exe was launched directly: data cannot go beside the exe. Never fall
+// back silently — the user must see where data actually is.
+const portableEnvMissing = !isolated && !portableDir && app.isPackaged && process.platform === 'win32';
 app.setPath('userData', isolated ?? portableData ?? join(app.getPath('appData'), 'XinGeDirector'));
 protocol.registerSchemesAsPrivileged([{ scheme: 'opendirector', privileges: {
   standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true,
@@ -80,10 +87,11 @@ let filmProjectPath = null;
 const FILM_BAR_HEIGHT = 44;
 let migrationDeferred = false;
 mkdirSync(logs, { recursive: true });
-if (portableDir && !portableData && !isolated) {
-  // Recorded in the fallback log; the app still runs from AppData.
-  setImmediate(() => log.write('Portable data folder beside the exe is not writable; using AppData\n'));
-}
+setImmediate(() => {
+  log.write(`Data directory: ${userData} (portable source: ${portable.source ?? 'none'})\n`);
+  if (portableDataError) log.write(`Portable data folder beside the exe failed: ${portableDataError.message}; using ${userData}\n`);
+  if (portableEnvMissing) log.write(`PORTABLE_EXECUTABLE_DIR/FILE not set; data is in ${userData}, not beside the exe\n`);
+});
 const logFile = join(logs, 'desktop.log');
 const log = createWriteStream(logFile, { flags: 'a', mode: 0o600 });
 try { locale = localeFor(readFileSync(join(userData, 'locale'), 'utf8')); }
@@ -172,7 +180,7 @@ function closeSplash() {
 function queueReturnedFilm(url) {
   filmReturnChain = filmReturnChain.then(async () => {
     try {
-      const result = await receiveReturnedFilm(url, { homeDir: homedir() });
+      const result = await receiveReturnedFilm(url, { baseDir: join(userData, 'film-returns') });
       const downloadToken = randomUUID();
       filmReturnDownloads.set(downloadToken, { ...result, createdAt: Date.now() });
       const payload = {
@@ -232,7 +240,7 @@ ipcMain.on('desktop:exporting', (event, value) => {
 });
 ipcMain.handle('desktop:open-xingefilm', async (event, request) => {
   if (!trusted(event)) throw new Error('Untrusted sender');
-  const landed = await landFilmProject(request, { homeDir: homedir() });
+  const landed = await landFilmProject(request, { baseDir: join(userData, 'film-projects') });
   filmProjectPath = landed.path;
   try {
     // One software: open inside the built-in 成片工坊 view, no second app.
@@ -289,26 +297,16 @@ ipcMain.on('desktop:film-returned-ready', event => {
 });
 
 
-function filmBarHtml() {
+function filmBarUrl() {
   const zh = locale === 'zh-CN';
   const label = zh
     ? { back: '← 导演画布', title: '成片工坊', ret: '回传成片到导演台', none: '还没有渲染好的成片，先在成片工坊导出' }
     : { back: '← Director canvas', title: 'Film studio', ret: 'Return film to director', none: 'No rendered film yet; export in the film studio first' };
-  return `<!doctype html><meta charset="utf-8"><style>
-    body{margin:0;height:${FILM_BAR_HEIGHT}px;display:flex;align-items:center;gap:12px;
-      padding:0 14px;background:#141414;color:#eceef2;font:13px system-ui,sans-serif}
-    button{background:#26262a;color:inherit;border:1px solid #3a3a40;border-radius:8px;
-      padding:6px 12px;cursor:pointer} button:hover{background:#303036}
-    .title{font-weight:600} .spacer{flex:1} #note{color:#f0b429}
-  </style><button id="back">${label.back}</button><span class="title">${label.title}</span>
-  <span id="note"></span><span class="spacer"></span><button id="ret">${label.ret}</button>
-  <script>
-    document.getElementById('back').onclick = () => window.filmBar.back();
-    document.getElementById('ret').onclick = () => window.filmBar.returnFilm();
-    window.filmBar.onState(state => {
-      document.getElementById('note').textContent = state.noFilm ? ${JSON.stringify(label.none)} : '';
-    });
-  </script>`;
+  // Reserve room for the native caption buttons so 回传 is not covered.
+  if (process.platform === 'win32') label.captionPad = '150';
+  const url = pathToFileURL(join(here, 'film-bar.html'));
+  url.search = new URLSearchParams(label).toString();
+  return url.toString();
 }
 
 function layoutFilmViews() {
@@ -338,10 +336,16 @@ async function showFilmStudio(url) {
     filmBarView = new WebContentsView({ webPreferences: {
       preload: join(here, 'film-bar-preload.cjs'), nodeIntegration: false,
       contextIsolation: true, sandbox: true } });
+    filmBarView.webContents.on('console-message', (_event, _level, message) =>
+      log.write(`Film bar: ${message}\n`));
+    filmView.webContents.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown' && input.key === 'Escape') { event.preventDefault(); hideFilmStudio(); }
+    });
   }
   if (url && filmView.webContents.getURL() !== url) await filmView.webContents.loadURL(url);
-  await filmBarView.webContents.loadURL(
-    `data:text/html;charset=utf-8,${encodeURIComponent(filmBarHtml())}`);
+  // Real file, not data:: preload bridges do not run on data: URLs, which
+  // left the back/return buttons dead on the real machine.
+  await filmBarView.webContents.loadURL(filmBarUrl());
   if (!current.contentView.children.includes(filmView)) {
     current.contentView.addChildView(filmView);
     current.contentView.addChildView(filmBarView);
@@ -462,6 +466,14 @@ async function manageCommand() {
 
 async function start() {
   showSplash();
+  if (portableDataError || portableEnvMissing) {
+    const detail = portableDataError
+      ? text().portableDataFailed.replace('{path}', join(portableDir, 'data')).replace('{error}', portableDataError.message)
+      : text().portableEnvMissing;
+    void dialog.showMessageBox({ type: 'warning', title: text().app,
+      message: text().portableDataFallback.replace('{path}', userData), detail,
+      buttons: [text().close] });
+  }
   void updates.start();
   powerMonitor.on('resume', updates.resume);
   app.once('will-quit', updates.stop);
@@ -622,6 +634,7 @@ async function start() {
         if (!ready.available || !ready.running || !filmStudio.studioUrl()) {
           throw new Error(`Built-in film studio did not start: ${JSON.stringify(filmRuntimeDiagnosis(filmRuntimeDir))}`);
         }
+        await filmStudio.verifyProjectOpen();
         await filmStudio.stop();
         result.filmStudio = true;
       }
@@ -684,6 +697,7 @@ async function smokeBasic() {
     if (!filmRuntime) {
       throw new Error(`Built-in film studio did not start: ${JSON.stringify(filmRuntimeDiagnosis(filmRuntimeDir))}`);
     }
+    await filmStudio.verifyProjectOpen();
     await filmStudio.stop();
   }
   if (portableDir && portableData && userData !== portableData) {

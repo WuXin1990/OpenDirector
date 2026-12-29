@@ -80,6 +80,7 @@ export function WorkspaceSettings({ setup, onChanged }: {
   function sourceLabel(source: FolderSource, compact = false) {
     if (source === "user") return t("settings.folderUser");
     if (source === "default") return t("settings.folderDefault");
+    if (source === "OPENDIRECTOR_DESKTOP_DATA") return t("settings.folderPortable");
     return compact ? t("settings.folderEnvShort") : t("settings.folderEnv", { variable: source });
   }
 
@@ -129,10 +130,12 @@ export function WorkspaceSettings({ setup, onChanged }: {
               </details>
             </div>
             {pending && clear}
-            <button className="cw-settings-button" disabled={busy}
-              onClick={() => { setError(""); setEditing(key); }}>
-              {t("settings.workspaceChoose")}
-            </button>
+            {location.source !== "OPENDIRECTOR_DESKTOP_DATA" && (
+              <button className="cw-settings-button" disabled={busy}
+                onClick={() => { setError(""); setEditing(key); }}>
+                {t("settings.workspaceChoose")}
+              </button>
+            )}
           </div>
         );
       })}

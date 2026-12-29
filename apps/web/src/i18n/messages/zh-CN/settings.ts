@@ -37,6 +37,7 @@ export const settings = {
   "settings.folderDefault": "默认值",
   "settings.folderEnv": "环境变量 {variable}",
   "settings.folderEnvShort": "环境变量",
+  "settings.folderPortable": "免安装版固定目录（exe 旁 data）",
   "settings.folderCurrent": "当前生效 · {source}",
   "settings.hfCache": "权重缓存：{path}（{source}）",
   "settings.hfCacheNext": "重启后权重缓存将使用 {path}（{source}）",

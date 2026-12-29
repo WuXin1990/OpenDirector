@@ -43,7 +43,7 @@ export function filmRuntimeLayout(runtimeDir, platform = process.platform) {
     return join(runtimeDir, fallback);
   };
   const node = pick(manifest.node, join('node', platform === 'win32' ? 'node.exe' : 'node'));
-  const server = pick(manifest.server, join('openfilm', 'studio', 'server', 'main.mjs'));
+  const server = pick(manifest.server, join('node_modules', 'openfilm', 'studio', 'server', 'main.mjs'));
   // The server entry is the runtime; a missing bundled Node is not fatal
   // because the shell can run the server on Electron's own Node
   // (ELECTRON_RUN_AS_NODE). Portable extraction drops node.exe into a temp
@@ -68,7 +68,7 @@ export function filmRuntimeDiagnosis(runtimeDir, platform = process.platform) {
     return join(runtimeDir, fallback);
   };
   const node = pick(manifest.node, join('node', platform === 'win32' ? 'node.exe' : 'node'));
-  const server = pick(manifest.server, join('openfilm', 'studio', 'server', 'main.mjs'));
+  const server = pick(manifest.server, join('node_modules', 'openfilm', 'studio', 'server', 'main.mjs'));
   return {
     runtimeDir,
     manifest: existsSync(join(runtimeDir, 'manifest.json')),
@@ -185,13 +185,29 @@ export function createFilmStudio({
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
-        ...env,
+        // Strip every inherited OPENFILM_* variable: a separately installed
+        // original OpenFilm (or its CLI) must not steer this sidecar's home,
+        // library, account or community endpoints.
+        ...Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('OPENFILM_'))),
         // Harmless for a real Node binary; makes the Electron binary act
         // as Node for the server and anything it spawns via OPENFILM_NODE.
         ELECTRON_RUN_AS_NODE: '1',
         // Its own home: never the official OpenFilm ~/.openfilm, and its
         // exports land beside its state instead of the user's desktop.
         OPENFILM_HOME: dataDir,
+        OPENFILM_SHARED_HOME: dataDir,
+        // Without these the Studio defaults its project library to
+        // ~/Videos/OpenFilm/Projects — the original OpenFilm's library,
+        // shared with it. Lock library/saved/skills/exports/trash inside
+        // our own data folder.
+        OPENFILM_LIBRARY: join(dataDir, 'Projects'),
+        OPENFILM_SAVED: join(dataDir, 'Saved'),
+        OPENFILM_SKILLS: join(dataDir, 'Skills'),
+        OPENFILM_EXPORTS: join(dataDir, 'exports'),
+        OPENFILM_TRASH_DIR: join(dataDir, 'trash'),
+        OPENFILM_LIBRARY_CACHE: join(dataDir, 'library-cache'),
+        OPENFILM_DISABLE_ACCOUNT_VIEW: '1',
+        OPENFILM_NO_STATS: '1',
         OPENFILM_STUDIO_PORT: '0',
         OPENFILM_NO_UPDATE_CHECK: '1',
         OPENFILM_NODE: node,
@@ -253,6 +269,25 @@ export function createFilmStudio({
     return { origin, url, project: body?.project ?? null };
   }
 
+  // Smoke proof that a project actually opens: the film plugin's opened
+  // hook must add a rev, or the UI reports "Studio did not return the
+  // project." Health alone passed while that was broken.
+  async function verifyProjectOpen() {
+    const dir = join(dataDir, 'smoke-project');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'film.html'), '<!doctype html><title>smoke</title>');
+    const opened = await openProject(dir);
+    const id = opened.project?.id;
+    if (!id) throw new Error(`Film studio open returned no project id: ${JSON.stringify(opened.project)}`);
+    const res = await fetchImpl(`${origin}/api/projects/${encodeURIComponent(id)}`,
+      { headers: { 'x-studio-key': key } });
+    const body = await res.json().catch(() => null);
+    if (!res.ok || typeof body?.rev !== 'string' || !body?.project) {
+      throw new Error(`Film studio project read missing rev (status ${res.status}, keys ${body ? Object.keys(body).join(',') : 'none'})`);
+    }
+    return true;
+  }
+
   async function stop() {
     stopping = true;
     const current = child;
@@ -267,5 +302,5 @@ export function createFilmStudio({
     });
   }
 
-  return { status, ensureStarted, openProject, studioUrl, stop };
+  return { status, ensureStarted, openProject, studioUrl, verifyProjectOpen, stop };
 }

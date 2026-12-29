@@ -66,7 +66,7 @@ test('assemble accepts an ESM-only dependency and copies it', t => {
   const { root, source, out } = fixture();
   t.after(() => rmSync(root, { recursive: true, force: true }));
   execFileSync(process.execPath, [script, '--source', source, '--out', out], { encoding: 'utf8' });
-  assert.equal(existsSync(join(out, 'openfilm', 'node_modules', '@shiguredo', 'rnnoise-wasm', 'dist', 'rnnoise.js')), true);
+  assert.equal(existsSync(join(out, 'node_modules', 'openfilm', 'node_modules', '@shiguredo', 'rnnoise-wasm', 'dist', 'rnnoise.js')), true);
   assert.equal(existsSync(join(out, 'manifest.json')), true);
 });
 
@@ -74,7 +74,7 @@ test('assemble skips type-only dependencies instead of failing the resolve check
   const { root, source, out } = fixture();
   t.after(() => rmSync(root, { recursive: true, force: true }));
   execFileSync(process.execPath, [script, '--source', source, '--out', out], { encoding: 'utf8' });
-  const modules = join(out, 'openfilm', 'node_modules');
+  const modules = join(out, 'node_modules', 'openfilm', 'node_modules');
   assert.equal(existsSync(join(modules, 'protobufjs', 'index.js')), true);
   assert.equal(existsSync(join(modules, '@types')), false);
   assert.equal(existsSync(join(modules, 'undici-types')), false);

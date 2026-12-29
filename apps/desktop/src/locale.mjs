@@ -24,6 +24,9 @@ export const messages = {
     commandOperationFailed: 'Check that the Desktop launcher exists and that you can write to the command folder.',
     commandRecovery: 'Could not restore the previous command. The original entry is saved in {directory}.',
     failed: 'Operation failed', close: 'Close', save: 'Save file',
+    portableDataFallback: 'Data is not beside the exe this time. Actual data folder: {path}',
+    portableDataFailed: 'Could not create/write the data folder beside the exe ({path}): {error}. Move the exe to a writable folder (not Program Files) and restart to keep data beside it.',
+    portableEnvMissing: 'The portable launcher variables were not passed (the inner exe may have been started directly). Double-click the downloaded portable exe itself so data stays in the data folder beside it.',
   },
   'zh-CN': {
     app: '心哥导演台', starting: '心哥导演台正在启动…', startup: '心哥导演台无法启动', retry: '重试', quit: '退出', cancel: '取消',
@@ -50,6 +53,9 @@ export const messages = {
     commandOperationFailed: '请检查桌面端启动器是否存在，以及命令目录是否可写。',
     commandRecovery: '无法恢复先前的命令入口，原入口保存在 {directory}。',
     failed: '操作失败', close: '关闭', save: '保存文件',
+    portableDataFallback: '这次数据不在 exe 旁边。实际数据目录：{path}',
+    portableDataFailed: '无法在 exe 旁创建/写入数据文件夹（{path}）：{error}。把 exe 移到可写文件夹（不要放 Program Files）后重启，数据就会放在 exe 旁。',
+    portableEnvMissing: '免安装启动器没有把路径传进来（可能直接运行了内部 exe）。请双击下载的免安装 exe 本身，数据才会放在它旁边的 data 文件夹。',
   },
 };
 export const localeFor = value => value?.startsWith('zh') ? 'zh-CN' : 'en-US';

@@ -116,6 +116,10 @@ class FolderSettings:
                                code='folder_browse_failed') from exc
 
     def save(self, selection: FolderSelection, token: str | None = None) -> dict:
+        if selection.key == 'OPENDIRECTOR_ROOT' and \
+                self.startup.defaults.workspace.source == 'OPENDIRECTOR_DESKTOP_DATA':
+            raise ProjectError('心哥导演台免安装版的项目目录固定在 exe 旁 data/workspace，不能改到其他位置。',
+                               409, code='workspace_locked')
         target = self.startup.file(selection.key)
         try:
             root = None if selection.path is None else checked_folder(selection.key, selection.path)

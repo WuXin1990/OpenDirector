@@ -36,6 +36,7 @@ export const settings = {
   "settings.folderDefault": "Default",
   "settings.folderEnv": "Environment variable {variable}",
   "settings.folderEnvShort": "Environment",
+  "settings.folderPortable": "Portable fixed folder (data beside the exe)",
   "settings.folderCurrent": "Active · {source}",
   "settings.hfCache": "Weight cache · {path} ({source})",
   "settings.hfCacheNext": "Weight cache after restart · {path} ({source})",

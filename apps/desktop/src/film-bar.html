@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body{margin:0;height:44px;display:flex;align-items:center;gap:12px;
+    padding:0 14px;background:#141414;color:#eceef2;font:13px system-ui,sans-serif;
+    -webkit-app-region:drag;user-select:none}
+  button{background:#26262a;color:inherit;border:1px solid #3a3a40;border-radius:8px;
+    padding:6px 12px;cursor:pointer;-webkit-app-region:no-drag}
+  button:hover{background:#303036}
+  .title{font-weight:600} .spacer{flex:1} #note{color:#f0b429}
+</style>
+<button id="back"></button><span class="title" id="title"></span>
+<span id="note"></span><span class="spacer"></span><button id="ret"></button>
+<script>
+  // Labels arrive via query string from the main process. This page is loaded
+  // from a real file (not a data: URL) so the preload bridge actually runs —
+  // with a data: URL the preload never executed and the buttons were dead.
+  const label = Object.fromEntries(new URLSearchParams(location.search));
+  document.getElementById('back').textContent = label.back || '← 导演画布';
+  document.getElementById('title').textContent = label.title || '成片工坊';
+  document.getElementById('ret').textContent = label.ret || '回传成片到导演台';
+  if (label.captionPad) document.body.style.paddingRight = label.captionPad + 'px';
+  document.getElementById('back').onclick = () => window.filmBar.back();
+  document.getElementById('ret').onclick = () => window.filmBar.returnFilm();
+  window.filmBar.onState(state => {
+    document.getElementById('note').textContent = state.noFilm ? (label.none || '') : '';
+  });
+</script>

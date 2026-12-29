@@ -56,8 +56,9 @@ class FolderSnapshot:
         return self.base / FOLDER_FILES[key]
 
     def pending(self) -> Paths:
-        return self.defaults.resolve(read_folder_choice(self.file('OPENDIRECTOR_ROOT')),
-                                     read_folder_choice(self.file('HF_HOME')))
+        workspace = None if self.defaults.workspace.source == 'OPENDIRECTOR_DESKTOP_DATA' \
+            else read_folder_choice(self.file('OPENDIRECTOR_ROOT'))
+        return self.defaults.resolve(workspace, read_folder_choice(self.file('HF_HOME')))
 
     def serialize(self) -> str:
         return json.dumps(asdict(self), default=str)
@@ -151,7 +152,10 @@ def automatic_paths() -> tuple[Path, Paths]:
     if project_home := os.environ.get('OPENDIRECTOR_PROJECT_HOME'):
         workspace = Location(Path(project_home).expanduser().resolve(), 'OPENDIRECTOR_PROJECT_HOME')
     cache = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache')
-    home = Path(os.environ.get('HF_HOME') or cache / 'huggingface').expanduser().absolute()
+    # Isolated (心哥导演台 portable) builds keep model/cache storage inside
+    # the data folder too, never in a shared ~/.cache.
+    hf_default = Path(isolated).expanduser().resolve() / 'huggingface' if isolated else cache / 'huggingface'
+    home = Path(os.environ.get('HF_HOME') or hf_default).expanduser().absolute()
     hub = Path(os.environ.get('HF_HUB_CACHE') or home / 'hub').expanduser().absolute()
     source = 'HF_HOME' if os.environ.get('HF_HOME') else 'XDG_CACHE_HOME' if os.environ.get('XDG_CACHE_HOME') else 'default'
     return repository, Paths(workspace, Location(home, source), Location(hub, 'HF_HUB_CACHE' if os.environ.get('HF_HUB_CACHE') else source))
@@ -200,6 +204,12 @@ def folders() -> FolderSnapshot:
     repository, defaults = automatic_paths()
     choices = {key: startup_choice(key, base / name, defaults.workspace.path if key == 'OPENDIRECTOR_ROOT' else None)
                for key, name in FOLDER_FILES.items()}
+    if os.environ.get('OPENDIRECTOR_DESKTOP_DATA'):
+        # 心哥导演台 portable: the workspace is locked to <data>/workspace.
+        # A stale project-location.json (copied settings, an earlier shared
+        # install) must never redirect storage back to the original
+        # OpenDirector directory.
+        choices['OPENDIRECTOR_ROOT'] = (None, None)
     active = defaults.resolve(choices['OPENDIRECTOR_ROOT'][0], choices['HF_HOME'][0])
     return FolderSnapshot(base, repository, defaults, active, {key: token for key, (_, token) in choices.items() if token})
 
