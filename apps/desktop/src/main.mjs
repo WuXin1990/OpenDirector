@@ -16,7 +16,7 @@ import { commandPath } from './command.mjs';
 import { showCommandGuide } from './command-guide.mjs';
 import { permissionGranted } from './permissions.mjs';
 import { buildFilmOpenUrl, directorReturnLinkFromArgv, landFilmProject, receiveReturnedFilm } from './xingefilm-bridge.mjs';
-import { createFilmStudio, prepareFilmReturn } from './film-studio.mjs';
+import { createFilmStudio, filmRuntimeDiagnosis, prepareFilmReturn } from './film-studio.mjs';
 
 app.setName('心哥导演台');
 const desktopChrome = ['darwin', 'win32'].includes(process.platform);
@@ -251,7 +251,10 @@ ipcMain.handle('desktop:film-show', async event => {
     log.write(`Built-in film studio failed: ${error.message}\n`);
     return filmStudio.status();
   });
-  if (!ready.available || !ready.running) return { available: false };
+  if (!ready.available || !ready.running) {
+    log.write(`Built-in film studio unavailable: ${JSON.stringify(filmRuntimeDiagnosis(filmRuntimeDir))}\n`);
+    return { available: false };
+  }
   await showFilmStudio(filmStudio.studioUrl());
   return { available: true };
 });
@@ -603,6 +606,14 @@ async function start() {
         const { smokeWindow } = await import('../scripts/smoke-window.mjs');
         return smokeWindow({ window, host, getLocale: () => locale });
       })();
+      if (!basic && app.isPackaged) {
+        const ready = await filmStudio.ensureStarted();
+        if (!ready.available || !ready.running || !filmStudio.studioUrl()) {
+          throw new Error(`Built-in film studio did not start: ${JSON.stringify(filmRuntimeDiagnosis(filmRuntimeDir))}`);
+        }
+        await filmStudio.stop();
+        result.filmStudio = true;
+      }
       for (const event of ['activate', 'second-instance']) {
         window.hide();
         app.emit(event);
@@ -653,12 +664,17 @@ async function smokeBasic() {
     if (Date.now() > deadline) throw new Error(`Basic smoke workbench not ready: ${JSON.stringify(health)}`);
     await new Promise(resolve => setTimeout(resolve, 250));
   }
+  // Actually start the 成片工坊 sidecar and health-check it: checking only
+  // manifest.json let a broken runtime pass CI and fail on real machines.
   let filmRuntime = false;
-  try {
-    const manifest = JSON.parse(readFileSync(join(filmRuntimeDir, 'manifest.json'), 'utf8'));
-    filmRuntime = typeof manifest === 'object' && manifest !== null;
-  } catch { /* reported below */ }
-  if (app.isPackaged && !filmRuntime) throw new Error('Built-in film studio runtime manifest missing');
+  if (app.isPackaged) {
+    const ready = await filmStudio.ensureStarted();
+    filmRuntime = ready.available && ready.running && !!filmStudio.studioUrl();
+    if (!filmRuntime) {
+      throw new Error(`Built-in film studio did not start: ${JSON.stringify(filmRuntimeDiagnosis(filmRuntimeDir))}`);
+    }
+    await filmStudio.stop();
+  }
   if (portableDir && portableData && userData !== portableData) {
     throw new Error(`Portable userData is not beside the exe: ${userData}`);
   }

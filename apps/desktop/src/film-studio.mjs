@@ -44,12 +44,36 @@ export function filmRuntimeLayout(runtimeDir, platform = process.platform) {
   };
   const node = pick(manifest.node, join('node', platform === 'win32' ? 'node.exe' : 'node'));
   const server = pick(manifest.server, join('openfilm', 'studio', 'server', 'main.mjs'));
-  if (!existsSync(node) || !existsSync(server)) return null;
+  // The server entry is the runtime; a missing bundled Node is not fatal
+  // because the shell can run the server on Electron's own Node
+  // (ELECTRON_RUN_AS_NODE). Portable extraction drops node.exe into a temp
+  // folder where antivirus tools commonly quarantine it, which used to make
+  // the whole 成片工坊 report "not installed" on real machines while CI
+  // (which only checked manifest.json) stayed green.
+  if (!existsSync(server)) return null;
   const ffmpegDir = join(runtimeDir, 'ffmpeg');
   return {
-    node, server,
+    node: existsSync(node) ? node : null, server,
     commit: typeof manifest.commit === 'string' ? manifest.commit : null,
     ffmpegDir: existsSync(ffmpegDir) ? ffmpegDir : null,
+  };
+}
+
+/** Why the runtime is (un)available, for the desktop log. */
+export function filmRuntimeDiagnosis(runtimeDir, platform = process.platform) {
+  if (!runtimeDir) return { runtimeDir: null, manifest: false, node: false, server: false };
+  const manifest = readManifest(runtimeDir);
+  const pick = (named, fallback) => {
+    if (typeof named === 'string' && named) return isAbsolute(named) ? named : join(runtimeDir, named);
+    return join(runtimeDir, fallback);
+  };
+  const node = pick(manifest.node, join('node', platform === 'win32' ? 'node.exe' : 'node'));
+  const server = pick(manifest.server, join('openfilm', 'studio', 'server', 'main.mjs'));
+  return {
+    runtimeDir,
+    manifest: existsSync(join(runtimeDir, 'manifest.json')),
+    node: existsSync(node), nodePath: node,
+    server: existsSync(server), serverPath: server,
   };
 }
 
@@ -110,6 +134,8 @@ export async function prepareFilmReturn(projectDir, { now = new Date(), uuid = r
 export function createFilmStudio({
   runtimeDir, dataDir, log = () => {}, extraPathDirs = [],
   spawnImpl = spawn, fetchImpl = fetch, env = process.env,
+  // Electron's own binary, run as Node when the bundled node is missing.
+  fallbackNode = process.execPath,
 } = {}) {
   let child = null;
   let origin = null;
@@ -152,18 +178,23 @@ export function createFilmStudio({
     if (!found) return false;
     mkdirSync(dataDir, { recursive: true });
     const pathDirs = [found.ffmpegDir, ...extraPathDirs].filter(Boolean);
-    child = spawnImpl(found.node, [found.server], {
+    const node = found.node ?? fallbackNode;
+    if (!found.node) log('film-studio: bundled node missing, using Electron runtime as Node');
+    child = spawnImpl(node, [found.server], {
       cwd: dataDir,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...env,
+        // Harmless for a real Node binary; makes the Electron binary act
+        // as Node for the server and anything it spawns via OPENFILM_NODE.
+        ELECTRON_RUN_AS_NODE: '1',
         // Its own home: never the official OpenFilm ~/.openfilm, and its
         // exports land beside its state instead of the user's desktop.
         OPENFILM_HOME: dataDir,
         OPENFILM_STUDIO_PORT: '0',
         OPENFILM_NO_UPDATE_CHECK: '1',
-        OPENFILM_NODE: found.node,
+        OPENFILM_NODE: node,
         ...(pathDirs.length
           ? { PATH: [...pathDirs, env.PATH ?? ''].join(delimiter) } : {}),
       },

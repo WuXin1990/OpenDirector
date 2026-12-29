@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
-  createFilmStudio, filmRuntimeLayout, findLatestRenderedFilm, prepareFilmReturn,
+  createFilmStudio, filmRuntimeDiagnosis, filmRuntimeLayout, findLatestRenderedFilm, prepareFilmReturn,
 } from '../src/film-studio.mjs';
 
 // A fake Studio server speaking the verified contract: run.json in
@@ -74,6 +74,29 @@ test('sidecar starts, answers health, opens a project, stops cleanly', async t =
   assert.equal((await studio.ensureStarted()).origin, ready.origin);
   await studio.stop();
   assert.equal(studio.status().running, false);
+});
+
+test('missing bundled node falls back to the Electron runtime instead of unavailable', async t => {
+  const { runtimeDir, dataDir } = fakeRuntime(t);
+  // Simulate portable extraction losing node.exe (e.g. antivirus quarantine):
+  // manifest points at a node that is not there, server entry is present.
+  writeFileSync(join(runtimeDir, 'manifest.json'), JSON.stringify({
+    version: 1, commit: 'abc123', node: 'node/node.exe',
+    server: 'openfilm/studio/server/main.mjs',
+  }));
+  const layout = filmRuntimeLayout(runtimeDir, 'win32');
+  assert.equal(layout.node, null);
+  assert.match(layout.server, /main\.mjs$/);
+  const diagnosis = filmRuntimeDiagnosis(runtimeDir, 'win32');
+  assert.deepEqual(
+    { manifest: diagnosis.manifest, node: diagnosis.node, server: diagnosis.server },
+    { manifest: true, node: false, server: true });
+  const studio = createFilmStudio({ runtimeDir, dataDir, fallbackNode: process.execPath });
+  t.after(() => studio.stop());
+  const ready = await studio.ensureStarted();
+  assert.equal(ready.available, true);
+  assert.equal(ready.running, true);
+  await studio.stop();
 });
 
 test('latest rendered film and return request preparation', async t => {
