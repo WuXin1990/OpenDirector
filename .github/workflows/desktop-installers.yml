@@ -118,12 +118,14 @@ jobs:
             arch: x64
             pack_script: pack:windows
             artifact: desktop-windows
+            unpacked: win-unpacked
             diagnostic: diagnostic-windows-unverified
           - job_name: windows-arm64
             os: windows-11-arm
             arch: arm64
             pack_script: pack:windows:arm64
             artifact: desktop-windows-arm64
+            unpacked: win-arm64-unpacked
             diagnostic: diagnostic-windows-arm64-unverified
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -227,6 +229,10 @@ jobs:
           }
           npm run prepare:runtime --prefix apps/desktop
           if ($LASTEXITCODE -ne 0) { throw 'Runtime preparation failed' }
+          # Build stamp shown in the window title so the user can prove
+          # which build is running (old instance vs new exe).
+          $stamp = @{ version = $env:DESKTOP_VERSION; builtAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); commit = $env:GITHUB_SHA } | ConvertTo-Json -Compress
+          [IO.File]::WriteAllText((Join-Path (Get-Location) 'apps/desktop/src/build-info.json'), $stamp)
           npm run ${{ matrix.pack_script }} --prefix apps/desktop
           if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
       - name: Smoke-test portable exe and unpacked layout
@@ -283,26 +289,12 @@ jobs:
           if (-not (Test-Path (Join-Path $portableDir 'data'))) {
             throw 'Portable data folder was not created beside the exe'
           }
-          New-Item -ItemType Directory -Path release-assets | Out-Null
-          Copy-Item $portable.FullName release-assets
-          $hash = (Get-FileHash -Algorithm SHA256 $portable.FullName).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText((Join-Path (Get-Location) "release-assets/$name.sha256"), "$hash  $name`n")
-          # Folder form (main distribution): unzip once, double-click
-          # 心哥导演台.exe inside. No per-launch self-extraction, data/
-          # beside the exe via execPath. Zip the pristine unpacked layout
-          # (afterPack already merged the film runtime), then smoke a copy.
-          $folderName = "XinGeDirector-v$env:DESKTOP_VERSION-win-${{ matrix.arch }}-folder"
-          $folderZip = Join-Path (Get-Location) "release-assets/$folderName.zip"
-          Compress-Archive -Path (Join-Path $unpacked.FullName '*') -DestinationPath $folderZip
-          $zipHash = (Get-FileHash -Algorithm SHA256 $folderZip).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$folderZip.sha256", "$zipHash  $folderName.zip`n")
+          # Folder form is the main distribution: the artifact uploads the
+          # unpacked folder contents directly (one download zip, extract
+          # once, double-click 心哥导演台.exe). Smoke a copy so the shipped
+          # folder stays pristine (no data/ from CI).
           $folderDir = Join-Path $env:RUNNER_TEMP 'XinGeDirector-folder'
-          Expand-Archive -Path $folderZip -DestinationPath $folderDir
-          $folderExe = Join-Path $folderDir '心哥导演台.exe'
-          if (-not (Test-Path $folderExe)) { throw 'Folder form exe missing after unzip' }
-          if (-not (Test-Path (Join-Path $folderDir 'resources/film/node_modules/openfilm/studio/server/main.mjs'))) {
-            throw 'Folder form film runtime missing after unzip'
-          }
+          Copy-Item $unpacked.FullName $folderDir -Recurse
           $env:OPENDIRECTOR_DESKTOP_SMOKE_BASIC = '1'
           Remove-Item Env:OPENDIRECTOR_DESKTOP_DATA -ErrorAction SilentlyContinue
           $fstdout = Join-Path $env:RUNNER_TEMP 'folder-smoke-stdout.log'
@@ -324,10 +316,20 @@ jobs:
       # installer form (/S /D= silent install, registered install). The
       # portable exe is the shipping form now: no installation, data beside
       # the exe, covered by the smoke step above.
+      # Main download: folder contents at the zip root. Extract once and
+      # the result IS the software folder (心哥导演台.exe inside).
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.artifact }}
-          path: release-assets/
+          path: apps/desktop/build/${{ matrix.unpacked }}/**
+          compression-level: 6
+          if-no-files-found: error
+      # Single-file portable stays available, but in its own artifact so
+      # the main download has no extra exe/sha256 clutter.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.artifact }}-portable
+          path: apps/desktop/build/XinGeDirector-v*-win-${{ matrix.arch }}-portable.exe
           compression-level: 0
           if-no-files-found: error
       - name: Preserve the PR portable exe for failure diagnosis
