@@ -22,7 +22,7 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { delimiter, dirname, isAbsolute, join } from 'node:path';
 
 const HEALTH_TIMEOUT_MS = 30_000;
 const MAX_RESTARTS = 3;
@@ -199,8 +199,12 @@ export function createFilmStudio({
         // Without these the Studio defaults its project library to
         // ~/Videos/OpenFilm/Projects — the original OpenFilm's library,
         // shared with it. Lock library/saved/skills/exports/trash inside
-        // our own data folder.
-        OPENFILM_LIBRARY: join(dataDir, 'Projects'),
+        // our own data folder. The library itself must sit beside the
+        // Studio home, not inside it: Studio refuses to open or create a
+        // project anywhere under OPENFILM_HOME ("Studio keeps its own
+        // files there"), so a library inside dataDir makes every new
+        // project fail.
+        OPENFILM_LIBRARY: join(dirname(dataDir), 'film-library', 'Projects'),
         OPENFILM_SAVED: join(dataDir, 'Saved'),
         OPENFILM_SKILLS: join(dataDir, 'Skills'),
         OPENFILM_EXPORTS: join(dataDir, 'exports'),
@@ -273,7 +277,10 @@ export function createFilmStudio({
   // hook must add a rev, or the UI reports "Studio did not return the
   // project." Health alone passed while that was broken.
   async function verifyProjectOpen() {
-    const dir = join(dataDir, 'smoke-project');
+    // Beside the Studio home, where landed projects go: Studio refuses
+    // any project folder inside OPENFILM_HOME ("Studio keeps its own
+    // files there"), so a smoke project inside dataDir can never open.
+    const dir = join(dirname(dataDir), 'film-projects', 'smoke-project');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'film.html'), '<!doctype html><title>smoke</title>');
     const opened = await openProject(dir);

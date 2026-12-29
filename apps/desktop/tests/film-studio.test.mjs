@@ -21,8 +21,20 @@ const server = createServer((req, res) => {
   if (req.url === '/api/open' && req.method === 'POST') {
     if (req.headers['x-studio-key'] !== key) return send(401, { error: 'bad key' });
     let body = ''; req.on('data', c => body += c);
-    req.on('end', () => send(200, { project: { path: JSON.parse(body).path }, url: '/?key=' + key, pages: 1 }));
+    req.on('end', () => {
+      const path = JSON.parse(body).path;
+      // The real Studio refuses any project inside its own home.
+      const home = process.env.OPENFILM_HOME;
+      if (path === home || path.startsWith(home + '/') || path.startsWith(home + '\\\\')) {
+        return send(400, { error: 'Studio keeps its own files there' });
+      }
+      send(200, { project: { id: 'smoke-id', path }, url: '/?key=' + key, pages: 1 });
+    });
     return;
+  }
+  if (req.url === '/api/projects/smoke-id') {
+    if (req.headers['x-studio-key'] !== key) return send(401, { error: 'bad key' });
+    return send(200, { rev: 'rev-1', project: { id: 'smoke-id' } });
   }
   send(404, {});
 });
@@ -136,9 +148,24 @@ test('sidecar env is isolated from an installed original OpenFilm', async t => {
   await studio.ensureStarted();
   assert.equal(seen.OPENFILM_HOME, dataDir);
   assert.equal(seen.OPENFILM_SHARED_HOME, dataDir);
-  assert.equal(seen.OPENFILM_LIBRARY, join(dataDir, 'Projects'));
+  // Beside the Studio home, never inside it: Studio refuses projects
+  // under OPENFILM_HOME, so the library cannot live in dataDir.
+  assert.equal(seen.OPENFILM_LIBRARY, join(dataDir, '..', 'film-library', 'Projects'));
   assert.equal(seen.OPENFILM_SAVED, join(dataDir, 'Saved'));
   assert.equal(seen.OPENFILM_EXPORTS, join(dataDir, 'exports'));
   assert.equal('OPENFILM_API_KEY' in seen, false);
+  await studio.stop();
+});
+
+test('verifyProjectOpen opens a real project beside the Studio home and reads its rev', async t => {
+  const { root, runtimeDir, dataDir } = fakeRuntime(t);
+  const studio = createFilmStudio({ runtimeDir, dataDir });
+  t.after(() => studio.stop());
+  // The fake Studio rejects projects inside OPENFILM_HOME like the real
+  // one, so this only passes when the smoke project lands outside it.
+  assert.equal(await studio.verifyProjectOpen(), true);
+  assert.equal(
+    readFileSync(join(root, 'film-projects', 'smoke-project', 'film.html'), 'utf8'),
+    '<!doctype html><title>smoke</title>');
   await studio.stop();
 });
