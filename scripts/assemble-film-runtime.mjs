@@ -108,6 +108,32 @@ const locateDep = (name, parentDir) => {
   } catch { /* fall through to the error below */ }
   return null;
 };
+// Entry candidates declared by a package.json exports value, in the order
+// the runtime would try them.
+const entryCandidates = value => {
+  if (typeof value === 'string') return [value];
+  if (value && typeof value === 'object') {
+    return ['import', 'node', 'default', 'require'].flatMap(key => entryCandidates(value[key]));
+  }
+  return [];
+};
+// Type-only packages ship declarations, not code: @types/* always, and
+// packages like undici-types whose only entry is a .d.ts (no main/module/
+// exports/bin runtime entry). They reach the production tree because some
+// runtime packages list them as plain dependencies (protobufjs depends on
+// @types/node, which depends on undici-types), but nothing require()s or
+// import()s them, so copying them is dead weight and the resolve self-check
+// below can never pass for them. Skip them and their subtrees entirely.
+const isTypesOnly = (name, depPkg) => {
+  if (name.startsWith('@types/')) return true;
+  if (depPkg.bin) return false;
+  const entries = [
+    ...entryCandidates(depPkg.exports?.['.'] ?? depPkg.exports),
+    depPkg.module, depPkg.main,
+  ].filter(entry => typeof entry === 'string' && entry !== '');
+  if (entries.some(entry => !entry.endsWith('.d.ts'))) return false;
+  return Boolean(depPkg.types || depPkg.typings || entries.length);
+};
 // Flatten into openfilm/node_modules; a name already present at a different
 // version nests under its parent instead of silently winning/losing.
 // Breadth-first so direct dependencies claim the top level before transitive
@@ -118,11 +144,19 @@ const queue = Object.keys(filmPkg.dependencies ?? {})
   .map(name => ({ name, parentDir: pkg, parentOut: join(out, 'openfilm') }));
 while (queue.length) {
   const { name, parentDir, parentOut } = queue.shift();
+  if (name.startsWith('@types/')) {
+    console.log(`Film runtime dependency ${name} is type-only; not bundled`);
+    continue;
+  }
   const from = locateDep(name, parentDir);
   if (!from) {
     throw new Error(`Film runtime dependency ${name} not resolvable from ${parentDir}; run pnpm install in the XinGeFilm checkout first`);
   }
   const depPkg = JSON.parse(readFileSync(join(from, 'package.json'), 'utf8'));
+  if (isTypesOnly(name, depPkg)) {
+    console.log(`Film runtime dependency ${name}@${depPkg.version} is type-only; not bundled`);
+    continue;
+  }
   const flatVersion = flatDeps.get(name);
   let dest;
   if (flatVersion === undefined) {
@@ -136,7 +170,13 @@ while (queue.length) {
     if (existsSync(join(dest, 'package.json'))) { bundled.push({ name, parentOut }); continue; }
     console.log(`Film runtime dependency ${name}@${depPkg.version} conflicts with flattened ${flatVersion}; nesting under ${parentOut}`);
   }
-  cpSync(from, dest, { recursive: true, dereference: true });
+  // Nested node_modules are not copied with the package: this walk places
+  // every dependency itself (flattened, or nested on version conflict), and
+  // copying the source tree's would smuggle in type-only or duplicate copies.
+  cpSync(from, dest, {
+    recursive: true, dereference: true,
+    filter: path => basename(path) !== 'node_modules',
+  });
   bundled.push({ name, parentOut });
   for (const child of Object.keys(depPkg.dependencies ?? {})) {
     queue.push({ name: child, parentDir: from, parentOut: dest });
@@ -152,13 +192,6 @@ while (queue.length) {
 // copied correctly, so resolution is checked the way the runtime loads
 // them: require, then ESM import resolution from the parent package, then
 // the copied package's declared entry file on disk.
-const entryCandidates = value => {
-  if (typeof value === 'string') return [value];
-  if (value && typeof value === 'object') {
-    return ['import', 'node', 'default', 'require'].flatMap(key => entryCandidates(value[key]));
-  }
-  return [];
-};
 const resolvesFrom = (name, parentOut) => {
   try { createRequire(join(parentOut, 'package.json')).resolve(name); return true; } catch { /* try ESM */ }
   try {

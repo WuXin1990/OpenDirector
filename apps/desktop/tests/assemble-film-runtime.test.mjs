@@ -22,7 +22,7 @@ function fixture(entryExists = true) {
   const pkg = join(root, 'source', 'packages', 'openfilm');
   writeJson(join(pkg, 'package.json'), {
     name: 'openfilm', version: '0.0.0',
-    dependencies: { '@shiguredo/rnnoise-wasm': '2025.1.5' },
+    dependencies: { '@shiguredo/rnnoise-wasm': '2025.1.5', protobufjs: '7.6.6' },
   });
   mkdirSync(join(pkg, 'studio', 'server'), { recursive: true });
   writeFileSync(join(pkg, 'studio', 'server', 'main.mjs'), '');
@@ -38,6 +38,27 @@ function fixture(entryExists = true) {
     mkdirSync(join(dep, 'dist'), { recursive: true });
     writeFileSync(join(dep, 'dist', 'rnnoise.js'), 'export const Rnnoise = {};');
   }
+  // Shaped like the real tree: protobufjs lists @types/node as a plain
+  // dependency and @types/node depends on undici-types. Both are type-only
+  // (declarations, no runtime entry), so they must be neither copied nor
+  // resolve-checked, while protobufjs itself is bundled.
+  const protobuf = join(pkg, 'node_modules', 'protobufjs');
+  writeJson(join(protobuf, 'package.json'), {
+    name: 'protobufjs', version: '7.6.6', main: 'index.js', types: 'index.d.ts',
+    dependencies: { '@types/node': '22.20.5' },
+  });
+  writeFileSync(join(protobuf, 'index.js'), 'module.exports = {};');
+  const typesNode = join(protobuf, 'node_modules', '@types', 'node');
+  writeJson(join(typesNode, 'package.json'), {
+    name: '@types/node', version: '22.20.5', main: '', types: 'index.d.ts',
+    dependencies: { 'undici-types': '6.21.0' },
+  });
+  writeFileSync(join(typesNode, 'index.d.ts'), 'export {};');
+  const undiciTypes = join(typesNode, 'node_modules', 'undici-types');
+  writeJson(join(undiciTypes, 'package.json'), {
+    name: 'undici-types', version: '6.21.0', types: 'index.d.ts',
+  });
+  writeFileSync(join(undiciTypes, 'index.d.ts'), 'export {};');
   return { root, source: join(root, 'source'), out: join(root, 'film-runtime') };
 }
 
@@ -47,6 +68,17 @@ test('assemble accepts an ESM-only dependency and copies it', t => {
   execFileSync(process.execPath, [script, '--source', source, '--out', out], { encoding: 'utf8' });
   assert.equal(existsSync(join(out, 'openfilm', 'node_modules', '@shiguredo', 'rnnoise-wasm', 'dist', 'rnnoise.js')), true);
   assert.equal(existsSync(join(out, 'manifest.json')), true);
+});
+
+test('assemble skips type-only dependencies instead of failing the resolve check', t => {
+  const { root, source, out } = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  execFileSync(process.execPath, [script, '--source', source, '--out', out], { encoding: 'utf8' });
+  const modules = join(out, 'openfilm', 'node_modules');
+  assert.equal(existsSync(join(modules, 'protobufjs', 'index.js')), true);
+  assert.equal(existsSync(join(modules, '@types')), false);
+  assert.equal(existsSync(join(modules, 'undici-types')), false);
+  assert.equal(existsSync(join(modules, 'protobufjs', 'node_modules')), false);
 });
 
 test('assemble still fails when the dependency entry file is missing', t => {
