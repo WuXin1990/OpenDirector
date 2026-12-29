@@ -141,6 +141,25 @@ export function WorkspaceTopbar({
           onRenameProject={onRenameProject}
           onDeleteProject={onDeleteProject}
         />
+        {desktop && window.opendirectorDesktop?.showFilmStudio && (
+          <div className="cw-language-toggle" role="group"
+            aria-label={t("common.filmStudio")}>
+            <button type="button" className="is-active" aria-pressed="true">
+              {t("common.directorCanvas")}
+            </button>
+            <span aria-hidden="true">|</span>
+            <button type="button" aria-pressed="false"
+              onClick={() => {
+                void window.opendirectorDesktop?.showFilmStudio?.()
+                  .then(result => {
+                    if (!result?.available) onNotify(t("common.filmStudioUnavailable"));
+                  })
+                  .catch(() => onNotify(t("common.filmStudioUnavailable")));
+              }}>
+              {t("common.filmStudio")}
+            </button>
+          </div>
+        )}
         <div
           className="cw-language-toggle"
           hidden={workspaceMode === "agent"}

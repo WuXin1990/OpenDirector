@@ -7,7 +7,9 @@ export interface DesktopBridge {
     import("./features/library/canvasArchive.ts").StagedCanvas | { errorCode: string; message?: string } | undefined>;
   videoPlayback?(project: string, asset: string, revision: number): Promise<string | undefined>;
   /** Desktop only: land the exported film package and open it in XinGe Film Studio. */
-  openInXinGeFilm?(request: { title: string; zip: ArrayBuffer }): Promise<{ path: string }>;
+  openInXinGeFilm?(request: { title: string; zip: ArrayBuffer }): Promise<{ path: string; internal?: boolean }>;
+  /** Desktop only: switch this window to the built-in film studio view. */
+  showFilmStudio?(): Promise<{ available: boolean }>;
   /** Desktop only: a rendered film returned from XinGe Film Studio. */
   onFilmReturned?(callback: (film: ReturnedFilm) => void): () => void;
   registerSession(id: string): void;

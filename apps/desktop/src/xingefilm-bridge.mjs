@@ -196,7 +196,7 @@ async function requireFile(path, label) {
  * If launching fails the unpacked project stays on disk and the error
  * names its path, so the user can open the folder manually.
  */
-export async function openInXinGeFilm(request, { homeDir, openExternal, now = new Date(), uuid = randomUUID }) {
+export async function landFilmProject(request, { homeDir, now = new Date(), uuid = randomUUID }) {
   const title = request?.title;
   const zip = request?.zip;
   if (typeof title !== 'string' || title.length > 500) {
@@ -243,6 +243,11 @@ export async function openInXinGeFilm(request, { homeDir, openExternal, now = ne
     source: '心哥导演台',
   }, null, 2) + '\n', { flag: 'wx' });
 
+  return { path: destination, token };
+}
+
+export async function openInXinGeFilm(request, { homeDir, openExternal, now = new Date(), uuid = randomUUID }) {
+  const { path: destination, token } = await landFilmProject(request, { homeDir, now, uuid });
   try {
     await openExternal(buildFilmOpenUrl(destination, token));
   } catch (error) {

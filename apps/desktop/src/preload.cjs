@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('opendirectorDesktop', {
     onMenu: callback => listen('updates:menu', callback),
   },
   openInXinGeFilm: request => ipcRenderer.invoke('desktop:open-xingefilm', request),
+  showFilmStudio: () => ipcRenderer.invoke('desktop:film-show'),
   onFilmReturned: callback => {
     const unsubscribe = listen('desktop:film-returned', callback);
     ipcRenderer.send('desktop:film-returned-ready');

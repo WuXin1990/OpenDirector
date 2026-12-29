@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerMonitor, protocol, session, shell, nativeTheme } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerMonitor, protocol, session, shell, nativeTheme, WebContentsView } from 'electron';
 import { createReadStream, createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
@@ -15,7 +15,8 @@ import { messages, localeFor } from './locale.mjs';
 import { commandPath } from './command.mjs';
 import { showCommandGuide } from './command-guide.mjs';
 import { permissionGranted } from './permissions.mjs';
-import { directorReturnLinkFromArgv, openInXinGeFilm, receiveReturnedFilm } from './xingefilm-bridge.mjs';
+import { buildFilmOpenUrl, directorReturnLinkFromArgv, landFilmProject, receiveReturnedFilm } from './xingefilm-bridge.mjs';
+import { createFilmStudio, prepareFilmReturn } from './film-studio.mjs';
 
 app.setName('心哥导演台');
 const desktopChrome = ['darwin', 'win32'].includes(process.platform);
@@ -23,9 +24,21 @@ const captionHeight = 48;
 const here = dirname(fileURLToPath(import.meta.url));
 const runtime = app.isPackaged ? join(process.resourcesPath, 'runtime') : join(here, '..', 'runtime');
 const isolated = process.env.OPENDIRECTOR_DESKTOP_DATA;
-// Keep the legacy OpenDirector userData directory so existing locale,
-// logs, update state and migration preferences survive the rebrand.
-app.setPath('userData', isolated ?? join(app.getPath('appData'), 'OpenDirector'));
+// Portable single-file exe: data lives beside the exe (data/, holding both
+// the director userData and film-studio/) so the whole app is one folder the
+// user can move. When that folder is not writable, fall back to AppData.
+// Installed builds keep the legacy OpenDirector userData directory so
+// existing locale, logs, update state and migration preferences survive.
+const portableDir = process.env.PORTABLE_EXECUTABLE_DIR;
+let portableData = null;
+if (!isolated && portableDir) {
+  try {
+    portableData = join(portableDir, 'data');
+    mkdirSync(portableData, { recursive: true });
+    writeFileSync(join(portableData, '.write-test'), '');
+  } catch { portableData = null; }
+}
+app.setPath('userData', isolated ?? portableData ?? join(app.getPath('appData'), 'OpenDirector'));
 protocol.registerSchemesAsPrivileged([{ scheme: 'opendirector', privileges: {
   standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true,
 } }]);
@@ -49,8 +62,25 @@ const text = () => messages[locale];
 const userData = app.getPath('userData');
 const logs = join(userData, 'logs');
 const deferredMigration = join(userData, 'legacy-migration-deferred');
+// Built-in 成片工坊: the film engine is a sidecar inside this one app.
+const filmRuntimeDir = process.env.XINGE_FILM_RUNTIME
+  ?? (app.isPackaged ? join(process.resourcesPath, 'film') : join(here, '..', 'film-runtime'));
+const filmStudio = createFilmStudio({
+  runtimeDir: filmRuntimeDir,
+  dataDir: join(userData, 'film-studio'),
+  extraPathDirs: [join(runtime, 'bin')],
+  log: message => log.write(`${message}\n`),
+});
+let filmView;
+let filmBarView;
+let filmProjectPath = null;
+const FILM_BAR_HEIGHT = 44;
 let migrationDeferred = false;
 mkdirSync(logs, { recursive: true });
+if (portableDir && !portableData && !isolated) {
+  // Recorded in the fallback log; the app still runs from AppData.
+  setImmediate(() => log.write('Portable data folder beside the exe is not writable; using AppData\n'));
+}
 const logFile = join(logs, 'desktop.log');
 const log = createWriteStream(logFile, { flags: 'a', mode: 0o600 });
 try { locale = localeFor(readFileSync(join(userData, 'locale'), 'utf8')); }
@@ -169,10 +199,48 @@ ipcMain.on('desktop:exporting', (event, value) => {
 });
 ipcMain.handle('desktop:open-xingefilm', async (event, request) => {
   if (!trusted(event)) throw new Error('Untrusted sender');
-  return openInXinGeFilm(request, {
-    homeDir: homedir(),
-    openExternal: url => shell.openExternal(url),
+  const landed = await landFilmProject(request, { homeDir: homedir() });
+  filmProjectPath = landed.path;
+  try {
+    // One software: open inside the built-in 成片工坊 view, no second app.
+    const opened = await filmStudio.openProject(landed.path);
+    await showFilmStudio(opened.url);
+    return { path: landed.path, internal: true };
+  } catch (error) {
+    log.write(`Built-in film studio unavailable: ${error.message}\n`);
+  }
+  try {
+    await shell.openExternal(buildFilmOpenUrl(landed.path, landed.token));
+    return { path: landed.path, internal: false };
+  } catch (error) {
+    throw new Error(
+      `XinGe Film Studio could not be opened (${error.message}); project saved at ${landed.path}`);
+  }
+});
+ipcMain.handle('desktop:film-show', async event => {
+  if (!trusted(event)) throw new Error('Untrusted sender');
+  const ready = await filmStudio.ensureStarted().catch(error => {
+    log.write(`Built-in film studio failed: ${error.message}\n`);
+    return filmStudio.status();
   });
+  if (!ready.available || !ready.running) return { available: false };
+  await showFilmStudio(filmStudio.studioUrl());
+  return { available: true };
+});
+ipcMain.on('desktop:film-hide', event => {
+  if (event.sender === filmBarView?.webContents) hideFilmStudio();
+});
+ipcMain.on('desktop:film-return', event => {
+  if (event.sender !== filmBarView?.webContents || !filmProjectPath) return;
+  void (async () => {
+    const link = await prepareFilmReturn(filmProjectPath).catch(() => null);
+    if (!link) {
+      filmBarView?.webContents.send('desktop:film-bar-state', { noFilm: true });
+      return;
+    }
+    hideFilmStudio();
+    queueReturnedFilm(link);
+  })();
 });
 ipcMain.on('desktop:film-returned-ready', event => {
   if (!trusted(event)) return;
@@ -183,6 +251,79 @@ ipcMain.on('desktop:film-returned-ready', event => {
     current.webContents.send('desktop:film-returned', payload);
   }
 });
+
+
+function filmBarHtml() {
+  const zh = locale === 'zh-CN';
+  const label = zh
+    ? { back: '← 导演画布', title: '成片工坊', ret: '回传成片到导演台', none: '还没有渲染好的成片，先在成片工坊导出' }
+    : { back: '← Director canvas', title: 'Film studio', ret: 'Return film to director', none: 'No rendered film yet; export in the film studio first' };
+  return `<!doctype html><meta charset="utf-8"><style>
+    body{margin:0;height:${FILM_BAR_HEIGHT}px;display:flex;align-items:center;gap:12px;
+      padding:0 14px;background:#141414;color:#eceef2;font:13px system-ui,sans-serif}
+    button{background:#26262a;color:inherit;border:1px solid #3a3a40;border-radius:8px;
+      padding:6px 12px;cursor:pointer} button:hover{background:#303036}
+    .title{font-weight:600} .spacer{flex:1} #note{color:#f0b429}
+  </style><button id="back">${label.back}</button><span class="title">${label.title}</span>
+  <span id="note"></span><span class="spacer"></span><button id="ret">${label.ret}</button>
+  <script>
+    document.getElementById('back').onclick = () => window.filmBar.back();
+    document.getElementById('ret').onclick = () => window.filmBar.returnFilm();
+    window.filmBar.onState(state => {
+      document.getElementById('note').textContent = state.noFilm ? ${JSON.stringify(label.none)} : '';
+    });
+  </script>`;
+}
+
+function layoutFilmViews() {
+  const current = liveWindow();
+  if (!current || !filmView) return;
+  const { width, height } = current.getContentBounds();
+  filmBarView?.setBounds({ x: 0, y: 0, width, height: FILM_BAR_HEIGHT });
+  filmView.setBounds({ x: 0, y: FILM_BAR_HEIGHT, width, height: Math.max(0, height - FILM_BAR_HEIGHT) });
+}
+
+async function showFilmStudio(url) {
+  const current = liveWindow();
+  if (!current) throw new Error('Main window is not ready');
+  if (!filmView) {
+    const filmSession = session.fromPartition('persist:film-studio');
+    filmView = new WebContentsView({ webPreferences: {
+      session: filmSession, nodeIntegration: false, contextIsolation: true,
+      sandbox: true, webSecurity: true } });
+    filmView.webContents.setWindowOpenHandler(({ url: target }) => {
+      if (target.startsWith('https:')) void shell.openExternal(target);
+      return { action: 'deny' };
+    });
+    filmView.webContents.on('will-navigate', (event, target) => {
+      // The embedded editor stays on the sidecar's loopback origin.
+      if (!/^http:\/\/127\.0\.0\.1:\d+(\/|$)/.test(target)) event.preventDefault();
+    });
+    filmBarView = new WebContentsView({ webPreferences: {
+      preload: join(here, 'film-bar-preload.cjs'), nodeIntegration: false,
+      contextIsolation: true, sandbox: true } });
+  }
+  if (url && filmView.webContents.getURL() !== url) await filmView.webContents.loadURL(url);
+  await filmBarView.webContents.loadURL(
+    `data:text/html;charset=utf-8,${encodeURIComponent(filmBarHtml())}`);
+  if (!current.contentView.children.includes(filmView)) {
+    current.contentView.addChildView(filmView);
+    current.contentView.addChildView(filmBarView);
+  }
+  layoutFilmViews();
+  current.show();
+  current.focus();
+  filmView.webContents.focus();
+}
+
+function hideFilmStudio() {
+  const current = liveWindow();
+  if (current && filmView && current.contentView.children.includes(filmView)) {
+    current.contentView.removeChildView(filmBarView);
+    current.contentView.removeChildView(filmView);
+  }
+  current?.webContents.focus();
+}
 
 function migrationAction() {
   return { label: migrationMessages[locale].title, click: () => migration?.open(),
@@ -222,6 +363,12 @@ function commandAction() {
 
 function desktopActions() {
   return [
+    { label: text().filmStudio, click: () => {
+      void filmStudio.ensureStarted()
+        .then(ready => ready.available && ready.running
+          ? showFilmStudio(filmStudio.studioUrl()) : undefined)
+        .catch(error => log.write(`Built-in film studio failed: ${error.message}\n`));
+    } },
     checkUpdatesItem(),
     migrationAction(),
     commandAction(),
@@ -343,8 +490,11 @@ async function start() {
     webPreferences: { session: ownedSession, preload: join(here, 'preload.cjs'), nodeIntegration: false,
       contextIsolation: true, sandbox: true, webSecurity: true },
   });
+  window.on('resize', layoutFilmViews);
   window.on('closed', () => {
     projectSubscription?.abort();
+    filmView = undefined;
+    filmBarView = undefined;
     window = undefined;
   });
   if (process.platform === 'win32') window.setMenuBarVisibility(false);
@@ -481,6 +631,7 @@ app.on('before-quit', event => {
       quitting = true;
       migration?.destroy();
       destroyMainWindow();
+      await filmStudio.stop();
       await host?.stop();
       app.quit();
     } finally { quitPending = false; }

@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import {
+  createFilmStudio, filmRuntimeLayout, findLatestRenderedFilm, prepareFilmReturn,
+} from '../src/film-studio.mjs';
+
+// A fake Studio server speaking the verified contract: run.json in
+// OPENFILM_HOME, /api/health, /api/open with x-studio-key.
+const FAKE_SERVER = `
+import { createServer } from 'node:http';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const key = 'test-key';
+const server = createServer((req, res) => {
+  const send = (code, body) => { res.writeHead(code, {'content-type':'application/json'}); res.end(JSON.stringify(body)); };
+  if (req.url === '/api/health') return send(200, { product: 'openfilm-studio', version: '0.0.0' });
+  if (req.url === '/api/open' && req.method === 'POST') {
+    if (req.headers['x-studio-key'] !== key) return send(401, { error: 'bad key' });
+    let body = ''; req.on('data', c => body += c);
+    req.on('end', () => send(200, { project: { path: JSON.parse(body).path }, url: '/?key=' + key, pages: 1 }));
+    return;
+  }
+  send(404, {});
+});
+server.listen(0, '127.0.0.1', () => {
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  writeFileSync(join(process.env.OPENFILM_HOME, 'run.json'),
+    JSON.stringify({ pid: process.pid, origin, pagesOrigin: origin, key }));
+});
+process.on('SIGTERM', () => process.exit(0));
+`;
+
+function fakeRuntime(t) {
+  const root = mkdtempSync(join(tmpdir(), 'film-studio-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const runtimeDir = join(root, 'film');
+  const serverDir = join(runtimeDir, 'openfilm', 'studio', 'server');
+  mkdirSync(serverDir, { recursive: true });
+  writeFileSync(join(serverDir, 'main.mjs'), FAKE_SERVER);
+  writeFileSync(join(runtimeDir, 'manifest.json'), JSON.stringify({
+    version: 1, commit: 'abc123', node: process.execPath,
+    server: 'openfilm/studio/server/main.mjs',
+  }));
+  return { root, runtimeDir, dataDir: join(root, 'data') };
+}
+
+test('missing runtime reports unavailable instead of crashing', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'film-studio-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.equal(filmRuntimeLayout(join(root, 'nope')), null);
+  const studio = createFilmStudio({ runtimeDir: join(root, 'nope'), dataDir: join(root, 'data') });
+  assert.deepEqual(await studio.ensureStarted(),
+    { available: false, running: false, origin: null, commit: null });
+  await assert.rejects(studio.openProject(root), /not installed/);
+  await studio.stop();
+});
+
+test('sidecar starts, answers health, opens a project, stops cleanly', async t => {
+  const { root, runtimeDir, dataDir } = fakeRuntime(t);
+  const studio = createFilmStudio({ runtimeDir, dataDir });
+  t.after(() => studio.stop());
+  const ready = await studio.ensureStarted();
+  assert.equal(ready.available, true);
+  assert.equal(ready.running, true);
+  assert.equal(ready.commit, 'abc123');
+  assert.match(studio.studioUrl(), /^http:\/\/127\.0\.0\.1:\d+\/\?key=test-key$/);
+  const opened = await studio.openProject(join(root, 'project'));
+  assert.equal(opened.project.path, join(root, 'project'));
+  assert.match(opened.url, /key=test-key/);
+  // Second start is a no-op while running.
+  assert.equal((await studio.ensureStarted()).origin, ready.origin);
+  await studio.stop();
+  assert.equal(studio.status().running, false);
+});
+
+test('latest rendered film and return request preparation', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'film-return-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.equal(findLatestRenderedFilm(root), null);
+  assert.equal(await prepareFilmReturn(root), null);
+  mkdirSync(join(root, 'exports'), { recursive: true });
+  mkdirSync(join(root, 'assets'), { recursive: true });
+  writeFileSync(join(root, 'assets', 'source.mp4'), 'source');
+  writeFileSync(join(root, 'exports', 'film.mp4'), 'rendered');
+  writeFileSync(join(root, 'xinge-project.json'),
+    JSON.stringify({ format: 'xinge-bridge', title: '测试片' }));
+  const film = findLatestRenderedFilm(root);
+  assert.equal(film.relative, 'exports/film.mp4');
+  const link = await prepareFilmReturn(root, { uuid: () => '11111111-1111-4111-8111-111111111111' });
+  assert.match(link, /^xingedirector:\/\/return\?project=.+&token=11111111-/);
+  const request = JSON.parse(readFileSync(join(root, 'exchange', 'return-request.json'), 'utf8'));
+  assert.equal(request.format, 'xinge-bridge-return');
+  assert.equal(request.file, 'exports/film.mp4');
+  assert.equal(request.title, '测试片');
+  assert.match(request.sha256, /^[0-9a-f]{64}$/);
+});

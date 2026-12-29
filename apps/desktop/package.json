@@ -9,9 +9,10 @@
     "test": "node --test tests/*.test.mjs",
     "prepare:runtime": "node scripts/prepare-runtime.mjs",
     "pack": "electron-builder --dir",
-    "pack:windows": "electron-builder --win nsis --x64",
-    "pack:windows:arm64": "electron-builder --win nsis --arm64",
-    "smoke": "node scripts/smoke.mjs"
+    "pack:windows": "electron-builder --win portable --x64",
+    "pack:windows:arm64": "electron-builder --win portable --arm64",
+    "smoke": "node scripts/smoke.mjs",
+    "pack:windows:installer": "electron-builder --win nsis --x64"
   },
   "dependencies": {
     "zod": "4.4.3"
@@ -38,6 +39,10 @@
       {
         "from": "runtime",
         "to": "runtime"
+      },
+      {
+        "from": "film-runtime",
+        "to": "film"
       }
     ],
     "mac": {
@@ -45,8 +50,11 @@
       "target": "dir"
     },
     "win": {
-      "electronLanguages": ["en-US", "zh-CN"],
-      "target": "dir"
+      "electronLanguages": [
+        "en-US",
+        "zh-CN"
+      ],
+      "target": "portable"
     },
     "nsis": {
       "differentialPackage": false,
@@ -69,7 +77,10 @@
           "xingedirector"
         ]
       }
-    ]
+    ],
+    "portable": {
+      "artifactName": "XinGeDirector-v${version}-win-${arch}-portable.${ext}"
+    }
   },
   "allowScripts": {
     "electron@45.3.3": true,
