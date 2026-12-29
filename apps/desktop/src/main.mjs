@@ -45,6 +45,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'opendirector', privileges: {
 let host;
 const playback = videoPlayback();
 let window;
+let splash;
 let migration;
 let workspace;
 let migrationAvailable = false;
@@ -132,8 +133,35 @@ function liveWindow() {
 function showMainWindow() {
   if (quitting) return;
   const current = liveWindow();
-  current?.show();
-  current?.focus();
+  if (current) { current.show(); current.focus(); return; }
+  // Host still starting: surface the splash instead of doing nothing, so a
+  // second double-click visibly lands on the already-running instance.
+  if (splash && !splash.isDestroyed()) { splash.show(); splash.focus(); }
+}
+
+// The main window only exists after the Host is ready, which can take a
+// while on first portable extraction. Show a splash immediately so the
+// user sees the app starting instead of double-clicking again.
+function showSplash() {
+  if (splash && !splash.isDestroyed()) return;
+  splash = new BrowserWindow({ width: 420, height: 180, resizable: false,
+    minimizable: false, maximizable: false, title: text().app,
+    autoHideMenuBar: true, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } });
+  splash.on('closed', () => { splash = undefined; });
+  const html = `<!doctype html><meta charset="utf-8"><style>
+    body{margin:0;height:100vh;display:flex;flex-direction:column;gap:14px;align-items:center;
+      justify-content:center;background:#141414;color:#eceef2;font:15px system-ui,sans-serif}
+    .bar{width:220px;height:4px;border-radius:2px;background:#2c2c30;overflow:hidden}
+    .bar i{display:block;height:100%;width:40%;border-radius:2px;background:#e8b34b;
+      animation:slide 1.2s ease-in-out infinite alternate}
+    @keyframes slide{from{transform:translateX(-60%)}to{transform:translateX(210%)}}
+  </style><div>${text().starting}</div><div class="bar"><i></i></div>`;
+  void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+}
+
+function closeSplash() {
+  if (splash && !splash.isDestroyed()) splash.destroy();
+  splash = undefined;
 }
 
 function queueReturnedFilm(url) {
@@ -425,6 +453,7 @@ async function manageCommand() {
 }
 
 async function start() {
+  showSplash();
   void updates.start();
   powerMonitor.on('resume', updates.resume);
   app.once('will-quit', updates.stop);
@@ -556,7 +585,8 @@ async function start() {
   });
   menu();
   await window.loadURL('opendirector://app/');
-  if (quitting || !liveWindow()) return;
+  if (quitting || !liveWindow()) { closeSplash(); return; }
+  closeSplash();
   showMainWindow();
   if (migrationAvailable && !process.argv.includes('--smoke')) {
     void migration.open({ automatic: true });
@@ -638,6 +668,7 @@ async function smokeBasic() {
 
 async function fatal(error) {
   if (quitting) return;
+  closeSplash();
   log.write(`Host failure: ${error.message}\n`);
   migration?.destroy();
   await host?.stop();
@@ -649,6 +680,13 @@ async function fatal(error) {
 
 // Keep Electron alive until the explicit quit path finishes stopping the Host.
 app.on('window-all-closed', () => {});
+
+// Last-resort cleanup: never leave an orphaned Host holding the local-model
+// lock after the main process goes away.
+app.on('will-quit', () => {
+  closeSplash();
+  if (host?.child && host.child.exitCode === null) host.child.kill('SIGKILL');
+});
 
 app.on('before-quit', event => {
   if (quitting) return;

@@ -147,7 +147,9 @@ class LocalInferenceBackend:
     def open(self):
         _private_directory(self.root)
         _private_directory(self.root / 'logs')
-        self.lock = self.lock or FileLock(self.root / 'manager.lock', timeout=0, thread_local=False)
+        # Brief wait covers a previous instance still shutting down; a
+        # longer hold means another live instance owns local models.
+        self.lock = self.lock or FileLock(self.root / 'manager.lock', timeout=5, thread_local=False)
         try:
             self.lock.acquire()
         except Timeout:

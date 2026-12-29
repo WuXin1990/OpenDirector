@@ -44,6 +44,7 @@ class LocalModels:
         self.revision = self.catalog_revision = 0
         self.monitor = None
         self.closed = False
+        self.unavailable = None  # error code when another instance owns local models
         self.busy = busy or (lambda config_id: False)
         self.device = backend.device()
 
@@ -51,7 +52,17 @@ class LocalModels:
         return await asyncio.to_thread(self.backend.memory_usage, self.device)
 
     async def start(self):
-        values = await asyncio.to_thread(self.backend.open)
+        try:
+            values = await asyncio.to_thread(self.backend.open)
+        except ProjectError as error:
+            if error.code != 'local_model_locked':
+                raise
+            # Another (possibly orphaned) instance holds the manager lock.
+            # Local models are optional: degrade instead of blocking the
+            # whole application from starting.
+            self.unavailable = error.code
+            logger.warning('Local models unavailable: another instance is managing them')
+            return
         try:
             seen = set()
             self.runtime_state = ('ready' if await asyncio.to_thread(self.backend.runtime_intact)
@@ -90,7 +101,12 @@ class LocalModels:
         self.revision += 1
         self.catalog_revision += 1
 
+    def _require_available(self):
+        if self.unavailable:
+            raise local_error(self.unavailable)
+
     def _save(self):
+        self._require_available()
         self.backend.save([{key: item.get(key) for key in
             ('id', 'recipeId', 'configId', 'snapshot', 'revision', 'installed', 'totalBytes', 'registered', 'accelerated')}
             for item in self.records.values()])
@@ -119,7 +135,7 @@ class LocalModels:
             if adapter:
                 recipe['adapterBytes'] = adapter
             recipes.append(recipe)
-        return {'revision': self.revision, 'catalogRevision': self.catalog_revision,
+        return {'revision': self.revision, 'catalogRevision': self.catalog_revision, 'unavailable': self.unavailable,
                 'device': {**self.device, **self.backend.disk_space(),
                            'os': local_hardware.os_name(self.device.get('platform'))},
                 'directory': str(self.backend.root), 'modelCacheDirectory': str(self.backend.cache),
@@ -172,6 +188,7 @@ class LocalModels:
         return self.lifecycle_locks[self.record(deployment_id)['recipeId']]
 
     async def deploy(self, recipe_id, *, accelerated: bool | None = None):
+        self._require_available()
         if recipe_id not in self.recipes:
             raise local_error('local_model_recipe')
         async with self.lifecycle_locks[recipe_id]:
@@ -256,6 +273,7 @@ class LocalModels:
 
     async def install_runtime(self):
         """Prepare the shared inference runtime without requiring model weights."""
+        self._require_available()
         if self.runtime_state == 'ready' and await asyncio.to_thread(self.backend.runtime_intact):
             return self.status()['runtime']
         if self.runtime_task is not None and not self.runtime_task.done():
@@ -292,6 +310,7 @@ class LocalModels:
 
     async def remove_runtime(self):
         """Delete the shared runtime, leaving model weights and records intact."""
+        self._require_available()
         if self.runtime_busy():
             raise local_error('local_framework_busy')
         async with self.runtime_lock:

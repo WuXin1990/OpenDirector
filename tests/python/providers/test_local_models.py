@@ -21,7 +21,7 @@ from opendirector import local_hardware
 from opendirector.application.library.voice_library import VoiceLibrary
 from opendirector.application.providers.local_engines import LocalAction
 from opendirector.domain.providers.local_catalog import Recipe, model_library
-from opendirector.domain.providers.local_models import ModelRecipe, load_catalog
+from opendirector.domain.providers.local_models import ModelRecipe, load_catalog, local_error
 from opendirector.domain.projects import ProjectError
 from opendirector.infrastructure import local_model_worker
 from opendirector.infrastructure.cuda_inference import CUDA_PROJECT, MODEL, CudaInferenceBackend, MetalInferenceBackend
@@ -1797,3 +1797,20 @@ def test_comfy_shutdown_reports_a_blocked_worker_and_rejects_new_installs(tmp_pa
         with pytest.raises(ComfyUIError):
             engine.install_framework(engine.framework_id)
         assert not engine.runtime_installing
+
+
+def test_locked_local_models_degrade_instead_of_blocking_startup(tmp_path):
+    """Another instance holding manager.lock must not stop the app opening."""
+    class LockedBackend(FakeBackend):
+        def open(self):
+            raise local_error('local_model_locked')
+
+    with application(tmp_path, LockedBackend(tmp_path)) as (client, local_models, _backend):
+        assert local_models.unavailable == 'local_model_locked'
+        status = client.get('/api/local-models')
+        assert status.status_code == 200
+        assert status.json()['unavailable'] == 'local_model_locked'
+        assert status.json()['deployments'] == []
+        response = client.post('/api/local-models', json={'recipeId': 'moss-image-base'})
+        assert response.status_code == 409
+        assert 'local_model_locked' in response.text
