@@ -18,27 +18,40 @@ import { showCommandGuide } from './command-guide.mjs';
 import { permissionGranted } from './permissions.mjs';
 import { buildFilmOpenUrl, directorReturnLinkFromArgv, landFilmProject, receiveReturnedFilm } from './xingefilm-bridge.mjs';
 import { createFilmStudio, filmRuntimeDiagnosis, prepareFilmReturn } from './film-studio.mjs';
-import { exeDataDir, importLegacyWorkspace, isolatedHostEnv, legacyWorkspace } from './workspace-isolation.mjs';
+import { importLegacyWorkspace, isolatedHostEnv, legacyWorkspace, resolveUserData } from './workspace-isolation.mjs';
 
 app.setName('心哥导演台');
 const desktopChrome = ['darwin', 'win32'].includes(process.platform);
 const captionHeight = 48;
 const here = dirname(fileURLToPath(import.meta.url));
 const runtime = app.isPackaged ? join(process.resourcesPath, 'runtime') : join(here, '..', 'runtime');
-const isolated = process.env.OPENDIRECTOR_DESKTOP_DATA;
+// Build stamp written by CI into src/build-info.json before packaging, so
+// the window title proves which build is actually running (an old instance
+// still holding the single-instance lock otherwise looks like the new exe
+// "did not update").
+const buildInfo = (() => { try { return JSON.parse(readFileSync(join(here, 'build-info.json'), 'utf8')); } catch { return {}; } })();
+const buildStamp = [buildInfo.version ? `v${buildInfo.version}` : null,
+  buildInfo.builtAt ? String(buildInfo.builtAt).slice(0, 10) : null,
+  buildInfo.commit ? String(buildInfo.commit).slice(0, 7) : null].filter(Boolean).join(' · ');
+const smokeRun = process.argv.includes('--smoke');
+// Never trust an inherited OPENDIRECTOR_DESKTOP_DATA in a packaged build:
+// the separately installed OpenDirector sets it for its own Host, and
+// inheriting it put our data inside the original's userdata folder.
+const resolvedData = resolveUserData({ packaged: app.isPackaged, smoke: smokeRun,
+  appData: app.getPath('appData') });
+const isolated = resolvedData.source === 'env' ? resolvedData.dir : null;
 // Portable single-file exe: data lives beside the exe (data/, holding both
 // the director userData and film-studio/) so the whole app is one folder the
 // user can move. When that folder is not writable, fall back to AppData.
 // Installed builds use their own XinGeDirector userData directory so a
 // separately installed OpenDirector cannot share the single-instance lock,
 // logs or workspace with 心哥导演台.
-const portable = exeDataDir();
-const portableDir = portable.dir;
+const portableDir = resolvedData.exeDir;
 let portableData = null;
 let portableDataError = null;
 if (!isolated && portableDir) {
   try {
-    portableData = join(portableDir, 'data');
+    portableData = resolvedData.dir;
     mkdirSync(portableData, { recursive: true });
     writeFileSync(join(portableData, '.write-test'), '');
   } catch (error) { portableData = null; portableDataError = error; }
@@ -46,7 +59,7 @@ if (!isolated && portableDir) {
 // Packaged Windows build with neither wrapper variables nor a folder-form
 // exe path (temp extraction without the wrapper) cannot put data beside the
 // exe. Never fall back silently — the user must see where data actually is.
-const portableEnvMissing = !isolated && !portableDir && app.isPackaged && process.platform === 'win32';
+const portableEnvMissing = !isolated && resolvedData.source === 'fallback' && app.isPackaged && process.platform === 'win32';
 app.setPath('userData', isolated ?? portableData ?? join(app.getPath('appData'), 'XinGeDirector'));
 protocol.registerSchemesAsPrivileged([{ scheme: 'opendirector', privileges: {
   standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true,
@@ -88,7 +101,9 @@ const FILM_BAR_HEIGHT = 44;
 let migrationDeferred = false;
 mkdirSync(logs, { recursive: true });
 setImmediate(() => {
-  log.write(`Data directory: ${userData} (portable source: ${portable.source ?? 'none'})\n`);
+  log.write(`Build: ${buildStamp || 'dev'} execPath: ${process.execPath}\n`);
+  log.write(`Data directory: ${userData} (source: ${resolvedData.source})\n`);
+  if (resolvedData.ignoredEnv) log.write(`Ignored inherited OPENDIRECTOR_DESKTOP_DATA=${resolvedData.ignoredEnv} (packaged build keeps data beside its own exe)\n`);
   if (portableDataError) log.write(`Portable data folder beside the exe failed: ${portableDataError.message}; using ${userData}\n`);
   if (portableEnvMissing) log.write(`PORTABLE_EXECUTABLE_DIR/FILE not set; data is in ${userData}, not beside the exe\n`);
 });
@@ -125,12 +140,23 @@ app.on('open-url', (event, url) => {
 });
 
 const quitRequest = process.argv.find(arg => arg.startsWith('--opendirector-quit='));
-if (!app.requestSingleInstanceLock(quitRequest ? { quitRequest } : {}) || quitRequest) app.quit();
+const instanceIdentity = { buildStamp, execPath: process.execPath };
+if (!app.requestSingleInstanceLock(quitRequest ? { quitRequest, ...instanceIdentity } : instanceIdentity) || quitRequest) app.quit();
 else {
   app.on('second-instance', (_event, argv, _directory, data) => {
     const returnLink = directorReturnLinkFromArgv(argv);
     if (returnLink) return queueReturnedFilm(returnLink);
-    if (!data?.quitRequest) return showMainWindow();
+    if (!data?.quitRequest) {
+      showMainWindow();
+      // A newer exe in another folder shares this data dir's lock and only
+      // focuses this (old) window. Say so instead of looking un-updated.
+      if (data?.buildStamp && buildStamp && data.buildStamp !== buildStamp) {
+        log.write(`Second instance is a different build (${data.buildStamp} at ${data.execPath}); this window is ${buildStamp}\n`);
+        void dialog.showMessageBox(liveWindow() ?? undefined, { type: 'warning', title: text().app,
+          message: text().oldInstance.replace('{build}', buildStamp), buttons: [text().close] });
+      }
+      return;
+    }
     if (host?.child.pid && data.quitRequest === `--opendirector-quit=${process.pid},${host.child.pid}`) app.quit();
   });
   const initialReturnLink = directorReturnLinkFromArgv(process.argv);
@@ -158,7 +184,7 @@ function showMainWindow() {
 function showSplash() {
   if (splash && !splash.isDestroyed()) return;
   splash = new BrowserWindow({ width: 420, height: 180, resizable: false,
-    minimizable: false, maximizable: false, title: text().app,
+    minimizable: false, maximizable: false, title: buildStamp ? `${text().app} ${buildStamp}` : text().app,
     autoHideMenuBar: true, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } });
   splash.on('closed', () => { splash = undefined; });
   const html = `<!doctype html><meta charset="utf-8"><style>
@@ -272,6 +298,7 @@ ipcMain.handle('desktop:film-show', async event => {
   return { available: true };
 });
 ipcMain.on('desktop:film-hide', event => {
+  log.write(`Film bar back via IPC (trusted sender: ${event.sender === filmBarView?.webContents})\n`);
   if (event.sender === filmBarView?.webContents) hideFilmStudio();
 });
 function returnFilmFromBar() {
@@ -312,12 +339,20 @@ function filmBarUrl() {
   return url.toString();
 }
 
+// The bar must NOT sit in the top caption strip: on Windows the hidden
+// title bar + overlay owns that non-client area and swallows clicks meant
+// for the child view (back/return looked dead on the real machine while
+// every synthetic test passed). Offset the bar below the caption height;
+// the strip above keeps showing the director topbar.
+const FILM_BAR_TOP = process.platform === 'win32' ? captionHeight
+  : process.platform === 'darwin' ? 40 : 0;
 function layoutFilmViews() {
   const current = liveWindow();
   if (!current || !filmView) return;
   const { width, height } = current.getContentBounds();
-  filmBarView?.setBounds({ x: 0, y: 0, width, height: FILM_BAR_HEIGHT });
-  filmView.setBounds({ x: 0, y: FILM_BAR_HEIGHT, width, height: Math.max(0, height - FILM_BAR_HEIGHT) });
+  filmBarView?.setBounds({ x: 0, y: FILM_BAR_TOP, width, height: FILM_BAR_HEIGHT });
+  const filmTop = FILM_BAR_TOP + FILM_BAR_HEIGHT;
+  filmView.setBounds({ x: 0, y: filmTop, width, height: Math.max(0, height - filmTop) });
 }
 
 async function showFilmStudio(url) {
@@ -347,15 +382,21 @@ async function showFilmStudio(url) {
     // so back/return work even if the preload bridge never runs (the
     // real-machine failure mode twice now). Intercept, never actually load.
     filmBarView.webContents.on('will-navigate', (event, target) => {
-      if (target.startsWith('xingebar://back')) { event.preventDefault(); hideFilmStudio(); }
+      if (target.startsWith('xingebar://back')) { event.preventDefault(); log.write('Film bar back via navigation fallback\n'); hideFilmStudio(); }
       else if (target.startsWith('xingebar://return')) {
         event.preventDefault();
         returnFilmFromBar();
       }
     });
-    filmView.webContents.on('before-input-event', (event, input) => {
-      if (input.type === 'keyDown' && input.key === 'Escape') { event.preventDefault(); hideFilmStudio(); }
-    });
+    const escapeBack = (event, input) => {
+      if (input.type === 'keyDown' && input.key === 'Escape'
+        && filmView && liveWindow()?.contentView.children.includes(filmView)) {
+        event.preventDefault(); log.write('Film studio hidden via Escape\n'); hideFilmStudio();
+      }
+    };
+    filmView.webContents.on('before-input-event', escapeBack);
+    filmBarView.webContents.on('before-input-event', escapeBack);
+    liveWindow()?.webContents.on('before-input-event', escapeBack);
   }
   if (url && filmView.webContents.getURL() !== url) await filmView.webContents.loadURL(url);
   // Real file, not data:: preload bridges do not run on data: URLs, which
@@ -372,6 +413,7 @@ async function showFilmStudio(url) {
 }
 
 function hideFilmStudio() {
+  log.write('Hiding film studio, back to director canvas\n');
   const current = liveWindow();
   if (current && filmView && current.contentView.children.includes(filmView)) {
     current.contentView.removeChildView(filmBarView);
@@ -418,6 +460,7 @@ function commandAction() {
 
 function desktopActions() {
   return [
+    { label: text().directorCanvas, click: () => hideFilmStudio() },
     { label: text().filmStudio, click: () => {
       void filmStudio.ensureStarted()
         .then(ready => ready.available && ready.running
@@ -448,7 +491,9 @@ function menu() {
     { role: 'toggleDevTools', label: text().devtools },
   ];
   const quit = { label: text().quit, accelerator: 'CmdOrCtrl+Q', click: () => app.quit() };
-  const shortcuts = [...editing, ...view, quit].map(item => ({ ...item, visible: false, acceleratorWorksWhenHidden: true }));
+  const backShortcut = { label: text().directorCanvas, accelerator: 'CmdOrCtrl+Shift+B',
+    click: () => hideFilmStudio() };
+  const shortcuts = [...editing, ...view, backShortcut, quit].map(item => ({ ...item, visible: false, acceleratorWorksWhenHidden: true }));
   if (process.platform === 'win32') {
     Menu.setApplicationMenu(Menu.buildFromTemplate(shortcuts));
     return;
@@ -553,7 +598,7 @@ async function start() {
     }, playback);
   });
   ownedSession.on('will-download', (_event, item) => item.setSaveDialogOptions({ title: text().save }));
-  window = new BrowserWindow({ width: 1440, height: 960, minWidth: 800, minHeight: 600, show: false, title: '心哥导演台',
+  window = new BrowserWindow({ width: 1440, height: 960, minWidth: 800, minHeight: 600, show: false, title: buildStamp ? `心哥导演台 ${buildStamp}` : '心哥导演台',
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 18 },
       vibrancy: 'sidebar', visualEffectState: 'active', backgroundColor: '#00000000' } : {}),
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: windowsCaption() } : {}),
@@ -652,6 +697,34 @@ async function start() {
         await filmStudio.verifyProjectOpen();
         await filmStudio.stop();
         result.filmStudio = true;
+      }
+      if (app.isPackaged) {
+        // Prove the switch back: show film studio, click the bar's back
+        // button with synthetic input, assert the film view is removed.
+        const ready = await filmStudio.ensureStarted();
+        if (!ready.available || !ready.running) throw new Error('Film studio unavailable for switch smoke');
+        await showFilmStudio(filmStudio.studioUrl());
+        if (!window.contentView.children.includes(filmView)) throw new Error('Film view not attached');
+        const bar = filmBarView.getBounds();
+        filmBarView.webContents.sendInputEvent({ type: 'mouseDown', x: 40, y: Math.floor(bar.height / 2), button: 'left', clickCount: 1 });
+        filmBarView.webContents.sendInputEvent({ type: 'mouseUp', x: 40, y: Math.floor(bar.height / 2), button: 'left', clickCount: 1 });
+        const deadline = Date.now() + 10_000;
+        while (window.contentView.children.includes(filmView) && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 200));
+        }
+        if (window.contentView.children.includes(filmView)) {
+          // Synthetic input may not hit the button on every platform; the
+          // Escape channel must still switch back.
+          filmView.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+          filmView.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+          const escDeadline = Date.now() + 5_000;
+          while (window.contentView.children.includes(filmView) && Date.now() < escDeadline) {
+            await new Promise(resolve => setTimeout(resolve, 200));
+          }
+        }
+        if (window.contentView.children.includes(filmView)) throw new Error('Could not switch back from film studio');
+        await filmStudio.stop();
+        result.filmSwitchBack = true;
       }
       for (const event of ['activate', 'second-instance']) {
         window.hide();

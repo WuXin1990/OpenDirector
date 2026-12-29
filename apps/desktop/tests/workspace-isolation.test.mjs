@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { IMPORT_MARKER, importLegacyWorkspace, exeDataDir, isolatedHostEnv, legacyWorkspace, portableExeDir } from '../src/workspace-isolation.mjs';
+import { IMPORT_MARKER, importLegacyWorkspace, exeDataDir, isolatedHostEnv, legacyWorkspace, portableExeDir, resolveUserData } from '../src/workspace-isolation.mjs';
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'xinge-isolation-'));
@@ -90,4 +90,35 @@ test('folder form puts data beside the exe without wrapper variables', () => {
     exeDataDir({ env: { PORTABLE_EXECUTABLE_DIR: 'F:\\app' }, platform: 'win32',
       tempDir: 'C:\\Temp', execPath: 'C:\\Temp\\x\\心哥导演台.exe' }),
     { dir: 'F:\\app', source: 'PORTABLE_EXECUTABLE_DIR' });
+});
+
+test('packaged build ignores inherited OPENDIRECTOR_DESKTOP_DATA (original userdata)', () => {
+  const resolved = resolveUserData({
+    env: { OPENDIRECTOR_DESKTOP_DATA: 'F:\\OpenDirector\\userdata' },
+    platform: 'win32', packaged: true, smoke: false,
+    tempDir: 'C:\\Users\\x\\AppData\\Local\\Temp',
+    execPath: 'F:\\desktop-windows\\XinGeDirector-folder\\心哥导演台.exe',
+    appData: 'C:\\Users\\x\\AppData\\Roaming',
+  });
+  assert.equal(resolved.dir, 'F:\\desktop-windows\\XinGeDirector-folder\\data');
+  assert.equal(resolved.source, 'execPath');
+  assert.equal(resolved.ignoredEnv, 'F:\\OpenDirector\\userdata');
+  // CI smoke may still pin an explicit temp data dir.
+  const smoke = resolveUserData({
+    env: { OPENDIRECTOR_DESKTOP_DATA: 'C:\\Temp\\smoke-data' },
+    platform: 'win32', packaged: true, smoke: true,
+    execPath: 'F:\\app\\心哥导演台.exe', appData: 'C:\\Roaming',
+  });
+  assert.deepEqual(smoke, { dir: 'C:\\Temp\\smoke-data', source: 'env', exeDir: null, ignoredEnv: null });
+  // Portable temp extraction without wrapper vars: AppData fallback, never
+  // the inherited original directory.
+  const fallback = resolveUserData({
+    env: { OPENDIRECTOR_DESKTOP_DATA: 'F:\\OpenDirector\\userdata' },
+    platform: 'win32', packaged: true, smoke: false,
+    tempDir: 'C:\\Users\\x\\AppData\\Local\\Temp',
+    execPath: 'C:\\Users\\x\\AppData\\Local\\Temp\\abc\\心哥导演台.exe',
+    appData: 'C:\\Users\\x\\AppData\\Roaming',
+  });
+  assert.equal(fallback.dir, 'C:\\Users\\x\\AppData\\Roaming\\XinGeDirector');
+  assert.equal(fallback.source, 'fallback');
 });

@@ -139,3 +139,29 @@ export function exeDataDir({ env = process.env, execPath = process.execPath,
   }
   return { dir: null, source: null };
 }
+
+// Deterministic userData resolution. A packaged build must NEVER trust an
+// inherited OPENDIRECTOR_DESKTOP_DATA: the separately installed OpenDirector
+// sets that variable for its own Host children, and inheriting it pointed
+// 心哥导演台's data (film-library included) straight into the original's
+// userdata folder on the real machine. Only dev runs and CI smoke (which
+// pass --smoke with an explicit temp dir) may use it. Packaged Windows:
+// data is <exe dir>/data, full stop; AppData\XinGeDirector only when the
+// exe location is unknowable (portable temp extraction without wrapper vars).
+export function resolveUserData({ env = process.env, execPath = process.execPath,
+  platform = process.platform, tempDir = tmpdir(), packaged = false,
+  smoke = false, appData = '' } = {}) {
+  const inherited = env.OPENDIRECTOR_DESKTOP_DATA || null;
+  if (inherited && (!packaged || smoke)) {
+    return { dir: inherited, source: 'env', exeDir: null, ignoredEnv: null };
+  }
+  const exe = exeDataDir({ env, execPath, platform, tempDir });
+  if (exe.dir) {
+    const joiner = platform === 'win32' ? win32.join : join;
+    return { dir: joiner(exe.dir, 'data'), source: exe.source, exeDir: exe.dir,
+      ignoredEnv: inherited };
+  }
+  const joiner = platform === 'win32' ? win32.join : join;
+  return { dir: joiner(appData, 'XinGeDirector'), source: 'fallback', exeDir: null,
+    ignoredEnv: inherited };
+}

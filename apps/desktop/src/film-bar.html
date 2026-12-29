@@ -3,7 +3,7 @@
 <style>
   body{margin:0;height:44px;display:flex;align-items:center;gap:12px;
     padding:0 14px;background:#141414;color:#eceef2;font:13px system-ui,sans-serif;
-    -webkit-app-region:drag;user-select:none}
+    user-select:none}
   button{background:#26262a;color:inherit;border:1px solid #3a3a40;border-radius:8px;
     padding:6px 12px;cursor:pointer;-webkit-app-region:no-drag}
   button:hover{background:#303036}
@@ -23,8 +23,10 @@
   // Prefer the preload bridge; if it never ran, fall back to a navigation
   // the main process intercepts. Either path must switch views.
   document.getElementById('back').onclick = () =>
+    console.log('film-bar back clicked, bridge=' + !!window.filmBar);
     window.filmBar ? window.filmBar.back() : location.href = 'xingebar://back';
   document.getElementById('ret').onclick = () =>
+    console.log('film-bar return clicked, bridge=' + !!window.filmBar);
     window.filmBar ? window.filmBar.returnFilm() : location.href = 'xingebar://return';
   window.filmBar?.onState(state => {
     document.getElementById('note').textContent = state.noFilm ? (label.none || '') : '';
