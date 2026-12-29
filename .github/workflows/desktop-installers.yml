@@ -295,6 +295,8 @@ jobs:
           # folder stays pristine (no data/ from CI).
           $folderDir = Join-Path $env:RUNNER_TEMP 'XinGeDirector-folder'
           Copy-Item $unpacked.FullName $folderDir -Recurse
+          $folderExe = Join-Path $folderDir '心哥导演台.exe'
+          if (-not (Test-Path $folderExe)) { throw 'Folder form exe missing' }
           $env:OPENDIRECTOR_DESKTOP_SMOKE_BASIC = '1'
           Remove-Item Env:OPENDIRECTOR_DESKTOP_DATA -ErrorAction SilentlyContinue
           $fstdout = Join-Path $env:RUNNER_TEMP 'folder-smoke-stdout.log'
