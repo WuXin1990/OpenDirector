@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const script = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'scripts', 'assemble-film-runtime.mjs');
+
+function writeJson(path, value) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(value));
+}
+
+// Minimal XinGeFilm checkout whose only dependency is ESM-only, shaped like
+// @shiguredo/rnnoise-wasm: exports carries only "types"/"import", so
+// require.resolve throws ERR_PACKAGE_PATH_NOT_EXPORTED while the runtime's
+// dynamic import works. The assemble self-check must not flag it.
+function fixture(entryExists = true) {
+  const root = mkdtempSync(join(tmpdir(), 'xinge-assemble-'));
+  const pkg = join(root, 'source', 'packages', 'openfilm');
+  writeJson(join(pkg, 'package.json'), {
+    name: 'openfilm', version: '0.0.0',
+    dependencies: { '@shiguredo/rnnoise-wasm': '2025.1.5' },
+  });
+  mkdirSync(join(pkg, 'studio', 'server'), { recursive: true });
+  writeFileSync(join(pkg, 'studio', 'server', 'main.mjs'), '');
+  mkdirSync(join(pkg, 'studio', 'ui', 'dist'), { recursive: true });
+  writeFileSync(join(pkg, 'studio', 'ui', 'dist', 'index.html'), '');
+  const dep = join(pkg, 'node_modules', '@shiguredo', 'rnnoise-wasm');
+  writeJson(join(dep, 'package.json'), {
+    name: '@shiguredo/rnnoise-wasm', version: '2025.1.5', type: 'module',
+    main: 'dist/rnnoise.js', module: 'dist/rnnoise.js',
+    exports: { '.': { types: './dist/rnnoise.d.ts', import: './dist/rnnoise.js' } },
+  });
+  if (entryExists) {
+    mkdirSync(join(dep, 'dist'), { recursive: true });
+    writeFileSync(join(dep, 'dist', 'rnnoise.js'), 'export const Rnnoise = {};');
+  }
+  return { root, source: join(root, 'source'), out: join(root, 'film-runtime') };
+}
+
+test('assemble accepts an ESM-only dependency and copies it', t => {
+  const { root, source, out } = fixture();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  execFileSync(process.execPath, [script, '--source', source, '--out', out], { encoding: 'utf8' });
+  assert.equal(existsSync(join(out, 'openfilm', 'node_modules', '@shiguredo', 'rnnoise-wasm', 'dist', 'rnnoise.js')), true);
+  assert.equal(existsSync(join(out, 'manifest.json')), true);
+});
+
+test('assemble still fails when the dependency entry file is missing', t => {
+  const { root, source, out } = fixture(false);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.throws(
+    () => execFileSync(process.execPath, [script, '--source', source, '--out', out], { encoding: 'utf8', stdio: 'pipe' }),
+    /does not resolve/,
+  );
+});

@@ -23,6 +23,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const args = process.argv.slice(2);
 const option = name => {
@@ -145,8 +146,41 @@ while (queue.length) {
 // Self-check: every production dependency must resolve from the assembled
 // package exactly as the Studio server will resolve it. Fail here, in the
 // assemble step, instead of shipping a sidecar that dies on first open.
+// ESM-only packages (exports with only an "import" condition, e.g.
+// @shiguredo/rnnoise-wasm, loaded at runtime via dynamic import) make
+// require.resolve throw ERR_PACKAGE_PATH_NOT_EXPORTED even though they are
+// copied correctly, so resolution is checked the way the runtime loads
+// them: require, then ESM import resolution from the parent package, then
+// the copied package's declared entry file on disk.
+const entryCandidates = value => {
+  if (typeof value === 'string') return [value];
+  if (value && typeof value === 'object') {
+    return ['import', 'node', 'default', 'require'].flatMap(key => entryCandidates(value[key]));
+  }
+  return [];
+};
+const resolvesFrom = (name, parentOut) => {
+  try { createRequire(join(parentOut, 'package.json')).resolve(name); return true; } catch { /* try ESM */ }
+  try {
+    const url = import.meta.resolve(name, pathToFileURL(join(parentOut, 'package.json')).href);
+    if (url.startsWith('file:') && existsSync(fileURLToPath(url))) return true;
+  } catch { /* fall through to the on-disk check */ }
+  for (let dir = parentOut; ; dir = dirname(dir)) {
+    const pkgDir = join(dir, 'node_modules', name);
+    const manifest = join(pkgDir, 'package.json');
+    if (existsSync(manifest)) {
+      const depPkg = JSON.parse(readFileSync(manifest, 'utf8'));
+      const entries = [
+        ...entryCandidates(depPkg.exports?.['.'] ?? depPkg.exports),
+        depPkg.module, depPkg.main, 'index.js',
+      ].filter(entry => typeof entry === 'string' && !entry.endsWith('.d.ts'));
+      return entries.some(entry => existsSync(join(pkgDir, entry)));
+    }
+    if (dir === dirname(dir)) return false;
+  }
+};
 for (const { name, parentOut } of bundled) {
-  try { createRequire(join(parentOut, 'package.json')).resolve(name); } catch {
+  if (!resolvesFrom(name, parentOut)) {
     throw new Error(`Film runtime dependency ${name} does not resolve from ${parentOut}`);
   }
 }
