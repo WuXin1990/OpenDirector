@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { constants, createReadStream } from 'node:fs';
+import { copyFile, lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { inflateRaw } from 'node:zlib';
 import { promisify } from 'node:util';
 
@@ -249,4 +250,207 @@ export async function openInXinGeFilm(request, { homeDir, openExternal, now = ne
       `XinGe Film Studio could not be opened (${error.message}); project saved at ${destination}`);
   }
   return { path: destination };
+}
+
+
+export const DIRECTOR_RETURN_PROTOCOL = 'xingedirector';
+const RETURN_MAX_AGE_MS = 30 * 60 * 1000;
+const RETURN_CLOCK_SKEW_MS = 5 * 60 * 1000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RETURN_EXTENSIONS = new Set(['.mp4', '.mov', '.webm']);
+
+function isAbsoluteProjectPath(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 1000 &&
+    !/[\u0000-\u001f\u007f]/.test(value) &&
+    (value.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(value) || /^\\\\[^\\]+\\[^\\]+/.test(value));
+}
+
+/** Strict parse of xingedirector://return?project=<abs path>&token=<uuid>. */
+export function parseDirectorReturnUrl(value) {
+  if (typeof value !== 'string' || value.length > 2000) return null;
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  if (url.protocol !== `${DIRECTOR_RETURN_PROTOCOL}:` || url.hostname !== 'return' ||
+      url.username || url.password || url.port || url.hash) return null;
+  const keys = [...url.searchParams.keys()];
+  if (keys.length !== 2 || !keys.includes('project') || !keys.includes('token')) return null;
+  const project = url.searchParams.get('project');
+  const token = url.searchParams.get('token');
+  if (!isAbsoluteProjectPath(project) || !UUID_RE.test(token ?? '')) return null;
+  return { project, token };
+}
+
+export function directorReturnLinkFromArgv(argv) {
+  if (!Array.isArray(argv)) return null;
+  return argv.find(arg => typeof arg === 'string' &&
+    arg.toLowerCase().startsWith(`${DIRECTOR_RETURN_PROTOCOL}://`)) ?? null;
+}
+
+async function readJsonFile(path, maxBytes, label) {
+  const info = await lstat(path).catch(() => null);
+  if (!info?.isFile() || info.isSymbolicLink() || info.size > maxBytes) {
+    throw new Error(`Returned film ${label} is missing or invalid`);
+  }
+  try {
+    return JSON.parse(await readFile(path, 'utf8'));
+  } catch {
+    throw new Error(`Returned film ${label} is not valid JSON`);
+  }
+}
+
+function validateReturnRelativeFile(file) {
+  if (typeof file !== 'string' || !file || file.length > 1000 || file.includes('\\') ||
+      file.startsWith('/') || /^[a-zA-Z]:/.test(file) || /[\u0000-\u001f\u007f]/.test(file)) {
+    throw new Error('Returned film file path is invalid');
+  }
+  const segments = file.split('/');
+  if (segments.some(segment => !segment || segment === '.' || segment === '..')) {
+    throw new Error('Returned film file path escapes the project');
+  }
+  const extension = extname(file).toLowerCase();
+  if (!RETURN_EXTENSIONS.has(extension)) {
+    throw new Error('Returned film file type is not supported');
+  }
+  return extension;
+}
+
+async function sha256File(path) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+function insideDirectory(directory, target) {
+  const rel = relative(directory, target);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+/**
+ * Validate a one-time return request from 心哥成片台 and copy the film into
+ * ~/XinGeDirector Returns/. Any mismatch rejects without copying: the link
+ * alone is never trusted, because any web page can fire the protocol.
+ */
+export async function receiveReturnedFilm(url, { homeDir, now = new Date(), uuid = randomUUID } = {}) {
+  const link = parseDirectorReturnUrl(url);
+  if (!link) throw new Error('Returned film link is invalid');
+  if (!homeDir) throw new Error('Returned film destination is unavailable');
+
+  const projectInfo = await lstat(link.project).catch(() => null);
+  if (!projectInfo?.isDirectory()) throw new Error('Returned film project is missing');
+  const project = await realpath(link.project);
+
+  const manifest = await readJsonFile(join(project, 'xinge-project.json'), 1024 * 1024, 'project manifest');
+  if (manifest?.format !== 'xinge-bridge') {
+    throw new Error('Returned film project manifest is invalid');
+  }
+
+  const exchange = join(project, 'exchange');
+  const requestPath = join(exchange, 'return-request.json');
+  const request = await readJsonFile(requestPath, 64 * 1024, 'return request');
+  if (request?.format !== 'xinge-bridge-return' || request.version !== 1 ||
+      request.source !== '心哥成片台' || typeof request.token !== 'string' ||
+      request.token.toLowerCase() !== link.token.toLowerCase()) {
+    throw new Error('Returned film request does not match the link');
+  }
+  const createdAt = Date.parse(request.createdAt);
+  const age = now.getTime() - createdAt;
+  if (!Number.isFinite(createdAt) || age > RETURN_MAX_AGE_MS || age < -RETURN_CLOCK_SKEW_MS) {
+    throw new Error('Returned film request has expired');
+  }
+  if (typeof request.title !== 'string' || request.title.length > 500 ||
+      !Number.isSafeInteger(request.byteSize) || request.byteSize < 0 ||
+      typeof request.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(request.sha256)) {
+    throw new Error('Returned film request metadata is invalid');
+  }
+  const extension = validateReturnRelativeFile(request.file);
+  const sourceCandidate = resolve(project, ...request.file.split('/'));
+  if (!insideDirectory(project, sourceCandidate)) {
+    throw new Error('Returned film file path escapes the project');
+  }
+  const sourceInfo = await lstat(sourceCandidate).catch(() => null);
+  if (!sourceInfo?.isFile() || sourceInfo.isSymbolicLink()) {
+    throw new Error('Returned film file is missing');
+  }
+  const source = await realpath(sourceCandidate);
+  if (!insideDirectory(project, source)) {
+    throw new Error('Returned film file path escapes the project');
+  }
+  if (sourceInfo.size !== request.byteSize) {
+    throw new Error('Returned film size does not match the request');
+  }
+  const sha256 = await sha256File(source);
+  if (sha256 !== request.sha256.toLowerCase()) {
+    throw new Error('Returned film checksum does not match the request');
+  }
+
+  // Claim the one-time request before copying so a replayed link, including
+  // a concurrent one, cannot receive the same film twice.
+  const claimedPath = join(exchange, `return-request.json.returning-${uuid()}`);
+  try {
+    await rename(requestPath, claimedPath);
+  } catch {
+    throw new Error('Returned film request was already consumed');
+  }
+
+  const title = sanitizeProjectTitle(
+    request.title.replace(/\.(?:mp4|mov|webm)$/i, '') || basename(request.file, extension));
+  const base = join(homeDir, 'XinGeDirector Returns');
+  let destination;
+  let receiptPath;
+  try {
+    await mkdir(base, { recursive: true });
+    const stem = `${title}-${stamp(now)}`;
+    for (let suffix = 1; ; suffix++) {
+      const name = suffix === 1 ? stem : `${stem}-${suffix}`;
+      destination = join(base, `${name}${extension}`);
+      receiptPath = join(base, `${name}.return.json`);
+      try {
+        await copyFile(source, destination, constants.COPYFILE_EXCL);
+      } catch (error) {
+        if (error.code === 'EEXIST') continue;
+        throw error;
+      }
+      try {
+        const copied = await lstat(destination);
+        if (copied.size !== request.byteSize || await sha256File(destination) !== sha256) {
+          throw new Error('Returned film copy failed its integrity check');
+        }
+        await writeFile(receiptPath, JSON.stringify({
+          format: 'xinge-bridge-return-receipt',
+          version: 1,
+          title: request.title || title,
+          sourceProject: project,
+          sourceFile: request.file,
+          path: destination,
+          sha256,
+          byteSize: request.byteSize,
+          receivedAt: now.toISOString(),
+        }, null, 2) + '\n', { flag: 'wx' });
+        break;
+      } catch (error) {
+        await rm(destination, { force: true }).catch(() => {});
+        if (error.code === 'EEXIST') continue;
+        throw error;
+      }
+    }
+  } catch (error) {
+    await rename(claimedPath, requestPath).catch(() => {});
+    throw error;
+  }
+
+  let consumedPath = join(exchange, 'return-request.json.returned');
+  try {
+    await rename(claimedPath, consumedPath);
+  } catch {
+    consumedPath = join(exchange, `return-request.json.returned-${uuid()}`);
+    await rename(claimedPath, consumedPath).catch(() => {});
+  }
+  return {
+    path: destination,
+    receiptPath,
+    title: request.title || title,
+    byteSize: request.byteSize,
+    sha256,
+    sourceProject: project,
+  };
 }

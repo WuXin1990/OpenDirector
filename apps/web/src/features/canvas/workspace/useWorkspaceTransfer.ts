@@ -1074,6 +1074,38 @@ export function useWorkspaceTransfer(rt: WorkspaceRuntime, readOnly: boolean) {
       if (importAbort.current === controller) importAbort.current = null;
     }
   };
+  const filmReturnChain = useRef<Promise<void>>(Promise.resolve());
+  const handleReturnedFilm = async (film: import("../../../desktop.ts").ReturnedFilm) => {
+    if (readOnly || !ready || switchPending.current || !doc.id) {
+      notify(t("timeline.film.returnSaved", { title: film.title, path: film.path }));
+      return;
+    }
+    try {
+      const response = await fetch(film.url);
+      if (!response.ok) throw new Error(String(response.status));
+      const blob = await response.blob();
+      if (blob.size !== film.byteSize) throw new Error("size");
+      const name = film.path.split(/[\\/]/).pop() || `${film.title}.mp4`;
+      const types: Record<string, string> = {
+        mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm",
+      };
+      const file = new File([blob], name, {
+        type: types[name.split(".").pop()?.toLowerCase() ?? ""] ?? blob.type,
+      });
+      if (!await importFiles([file], undefined, true)) throw new Error("import");
+      notify(t("timeline.film.returned", { title: film.title }));
+    } catch {
+      notify(t("timeline.film.returnSaved", { title: film.title, path: film.path }),
+        { error: true });
+    }
+  };
+  const handleReturnedFilmRef = useRef(handleReturnedFilm);
+  handleReturnedFilmRef.current = handleReturnedFilm;
+  useEffect(() => window.opendirectorDesktop?.onFilmReturned?.(film => {
+    filmReturnChain.current = filmReturnChain.current
+      .then(() => handleReturnedFilmRef.current(film))
+      .catch(() => {});
+  }), []);
   const pasteContent = async (
     snapshot: CanvasClipboardSnapshot,
     visit: PasteDestination,

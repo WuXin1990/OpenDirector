@@ -1,15 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import {
   buildFilmOpenUrl,
+  directorReturnLinkFromArgv,
   extractFilmZip,
   filmProjectDirName,
   openInXinGeFilm,
+  parseDirectorReturnUrl,
   parseFilmZip,
+  receiveReturnedFilm,
   sanitizeProjectTitle,
 } from "../src/xingefilm-bridge.mjs";
 
@@ -177,4 +181,118 @@ test("title sanitizing, directory naming and launch URL encoding", () => {
     "xingefilm://open?project=" +
       encodeURIComponent("/Users/心哥/XinGeFilm Projects/第1集-20261229-180509") +
       "&token=a%2Bb");
+});
+
+
+const RETURN_TOKEN = "123e4567-e89b-42d3-a456-426614174000";
+const returnUrl = (project, token = RETURN_TOKEN) =>
+  `xingedirector://return?project=${encodeURIComponent(project)}&token=${token}`;
+
+async function makeReturnProject(home, overrides = {}) {
+  const project = join(home, "film-project");
+  const content = Buffer.from(overrides.content ?? "rendered-film-bytes");
+  await mkdir(join(project, "exchange"), { recursive: true });
+  await mkdir(join(project, "exports"), { recursive: true });
+  await writeFile(join(project, "xinge-project.json"), '{"format":"xinge-bridge","version":1}');
+  await writeFile(join(project, "exports", "final.mp4"), content);
+  const request = {
+    format: "xinge-bridge-return",
+    version: 1,
+    token: RETURN_TOKEN,
+    createdAt: new Date(2026, 11, 29, 18, 0, 0).toISOString(),
+    source: "心哥成片台",
+    file: "exports/final.mp4",
+    sha256: createHash("sha256").update(content).digest("hex"),
+    byteSize: content.length,
+    title: "万妖剧场 第1集",
+    ...overrides.request,
+  };
+  await writeFile(join(project, "exchange", "return-request.json"), JSON.stringify(request));
+  return { project, content, request };
+}
+
+test("receiveReturnedFilm copies the film, writes a receipt and consumes the request", async () => {
+  const home = await mkdtemp(join(tmpdir(), "xinge-return-"));
+  try {
+    const { project, content } = await makeReturnProject(home);
+    const result = await receiveReturnedFilm(returnUrl(project), {
+      homeDir: home,
+      now: new Date(2026, 11, 29, 18, 5, 9),
+    });
+    assert.equal(
+      result.path,
+      join(home, "XinGeDirector Returns", "万妖剧场 第1集-20261229-180509.mp4"));
+    assert.deepEqual(await readFile(result.path), content);
+    const receipt = JSON.parse(await readFile(result.receiptPath, "utf8"));
+    assert.equal(receipt.format, "xinge-bridge-return-receipt");
+    assert.equal(receipt.sourceProject, await realpath(project));
+    assert.equal(receipt.sourceFile, "exports/final.mp4");
+    assert.equal(receipt.sha256, createHash("sha256").update(content).digest("hex"));
+    await assert.rejects(
+      stat(join(project, "exchange", "return-request.json")), /ENOENT/);
+    assert.ok((await stat(join(project, "exchange", "return-request.json.returned"))).isFile());
+    // Replay of the same link is rejected: the one-time request is gone.
+    await assert.rejects(
+      receiveReturnedFilm(returnUrl(project), {
+        homeDir: home,
+        now: new Date(2026, 11, 29, 18, 6, 0),
+      }),
+      /missing or invalid|already consumed/);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+
+test("returned film rejects token mismatch, expiry, traversal and checksum mismatch", async () => {
+  const cases = [
+    { request: { token: "123e4567-e89b-42d3-a456-426614174001" } },
+    { request: { createdAt: new Date(2026, 11, 29, 17, 0, 0).toISOString() } },
+    { request: { file: "../outside.mp4" } },
+    { request: { file: "exports/../../outside.mp4" } },
+    { request: { file: "/etc/passwd.mp4" } },
+    { request: { sha256: "0".repeat(64) } },
+    { request: { byteSize: 999 } },
+    { request: { source: "someone else" } },
+  ];
+  for (const overrides of cases) {
+    const home = await mkdtemp(join(tmpdir(), "xinge-return-"));
+    try {
+      const { project } = await makeReturnProject(home, overrides);
+      await assert.rejects(
+        receiveReturnedFilm(returnUrl(project), {
+          homeDir: home,
+          now: new Date(2026, 11, 29, 18, 5, 0),
+        }),
+        /Returned film/);
+      await assert.rejects(stat(join(home, "XinGeDirector Returns")), /ENOENT/);
+      // A rejected request is not consumed by validation failures before claim.
+      assert.ok((await stat(join(project, "exchange", "return-request.json"))).isFile());
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  }
+});
+
+test("director return link parsing is strict", () => {
+  assert.deepEqual(
+    parseDirectorReturnUrl(returnUrl("/Users/心哥/XinGeFilm Projects/第1集")),
+    { project: "/Users/心哥/XinGeFilm Projects/第1集", token: RETURN_TOKEN });
+  assert.equal(
+    parseDirectorReturnUrl(returnUrl("C:\\Users\\xinge\\project"))?.project,
+    "C:\\Users\\xinge\\project");
+  for (const bad of [
+    "https://return?project=/tmp/x&token=" + RETURN_TOKEN,
+    "xingedirector://open?project=/tmp/x&token=" + RETURN_TOKEN,
+    "xingedirector://return?project=relative/path&token=" + RETURN_TOKEN,
+    "xingedirector://return?project=/tmp/x&token=not-a-uuid",
+    "xingedirector://return?project=/tmp/x",
+    `xingedirector://return?project=/tmp/x&token=${RETURN_TOKEN}&extra=1`,
+    42,
+    null,
+  ]) assert.equal(parseDirectorReturnUrl(bad), null);
+  assert.equal(
+    directorReturnLinkFromArgv(["app", "--flag", returnUrl("/tmp/x")]),
+    returnUrl("/tmp/x"));
+  assert.equal(directorReturnLinkFromArgv(["app", "xingefilm://open?project=/tmp/x"]), null);
 });

@@ -61,7 +61,15 @@
       "target": "dir",
       "category": "AudioVideo"
     },
-    "icon": "../web/src/assets/xinge_director_logo.png"
+    "icon": "../web/src/assets/xinge_director_logo.png",
+    "protocols": [
+      {
+        "name": "心哥导演台",
+        "schemes": [
+          "xingedirector"
+        ]
+      }
+    ]
   },
   "allowScripts": {
     "electron@45.3.3": true,

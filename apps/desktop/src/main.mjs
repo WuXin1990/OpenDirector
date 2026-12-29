@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerMonitor, protocol, session, shell, nativeTheme } from 'electron';
-import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { createReadStream, createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { migrationWizard } from './migration-wizard.mjs';
@@ -13,7 +15,7 @@ import { messages, localeFor } from './locale.mjs';
 import { commandPath } from './command.mjs';
 import { showCommandGuide } from './command-guide.mjs';
 import { permissionGranted } from './permissions.mjs';
-import { openInXinGeFilm } from './xingefilm-bridge.mjs';
+import { directorReturnLinkFromArgv, openInXinGeFilm, receiveReturnedFilm } from './xingefilm-bridge.mjs';
 
 app.setName('心哥导演台');
 const desktopChrome = ['darwin', 'win32'].includes(process.platform);
@@ -36,6 +38,10 @@ let migrationAvailable = false;
 let preferredLegacyProject;
 let managingCommand = false;
 let exporting = false;
+const pendingFilmReturns = [];
+const filmReturnDownloads = new Map();
+let filmReturnRendererReady = false;
+let filmReturnChain = Promise.resolve();
 let quitting = false;
 let quitPending = false;
 let locale = localeFor(app.getLocale());
@@ -61,13 +67,30 @@ const updates = createUpdates({
   },
 });
 
+// 心哥成片台 returns a rendered film through xingedirector://return links.
+// Registration is separate from the internal opendirector://app scheme.
+const returnDevArgs = process.defaultApp && process.argv[1]
+  ? [process.execPath, [join(here, '..')]] : [];
+try { app.setAsDefaultProtocolClient('xingedirector', ...returnDevArgs); }
+catch { log.write('Return protocol registration failed\n'); }
+app.on('open-url', (event, url) => {
+  if (typeof url === 'string' && url.toLowerCase().startsWith('xingedirector://')) {
+    event.preventDefault();
+    queueReturnedFilm(url);
+  }
+});
+
 const quitRequest = process.argv.find(arg => arg.startsWith('--opendirector-quit='));
 if (!app.requestSingleInstanceLock(quitRequest ? { quitRequest } : {}) || quitRequest) app.quit();
 else {
-  app.on('second-instance', (_event, _argv, _directory, data) => {
+  app.on('second-instance', (_event, argv, _directory, data) => {
+    const returnLink = directorReturnLinkFromArgv(argv);
+    if (returnLink) return queueReturnedFilm(returnLink);
     if (!data?.quitRequest) return showMainWindow();
     if (host?.child.pid && data.quitRequest === `--opendirector-quit=${process.pid},${host.child.pid}`) app.quit();
   });
+  const initialReturnLink = directorReturnLinkFromArgv(process.argv);
+  if (initialReturnLink) queueReturnedFilm(initialReturnLink);
   app.on('activate', showMainWindow);
   app.whenReady().then(start).catch(fatal);
 }
@@ -81,6 +104,33 @@ function showMainWindow() {
   const current = liveWindow();
   current?.show();
   current?.focus();
+}
+
+function queueReturnedFilm(url) {
+  filmReturnChain = filmReturnChain.then(async () => {
+    try {
+      const result = await receiveReturnedFilm(url, { homeDir: homedir() });
+      const downloadToken = randomUUID();
+      filmReturnDownloads.set(downloadToken, { ...result, createdAt: Date.now() });
+      const payload = {
+        path: result.path,
+        title: result.title,
+        byteSize: result.byteSize,
+        url: `opendirector://app/_returned/${downloadToken}`,
+      };
+      const current = liveWindow();
+      if (filmReturnRendererReady && current) {
+        current.webContents.send('desktop:film-returned', payload);
+      } else {
+        pendingFilmReturns.push(payload);
+      }
+      showMainWindow();
+    } catch {
+      // Any web page can fire the protocol; invalid or forged links are
+      // dropped silently instead of popping dialogs or focusing the app.
+      log.write('Returned film link rejected\n');
+    }
+  }).catch(() => {});
 }
 
 function destroyMainWindow() {
@@ -123,6 +173,15 @@ ipcMain.handle('desktop:open-xingefilm', async (event, request) => {
     homeDir: homedir(),
     openExternal: url => shell.openExternal(url),
   });
+});
+ipcMain.on('desktop:film-returned-ready', event => {
+  if (!trusted(event)) return;
+  filmReturnRendererReady = true;
+  const current = liveWindow();
+  if (!current) return;
+  for (const payload of pendingFilmReturns.splice(0)) {
+    current.webContents.send('desktop:film-returned', payload);
+  }
 });
 
 function migrationAction() {
@@ -243,21 +302,39 @@ async function start() {
       ownedURL(details.requestingUrl) : permissionGranted(permission, details.requestingUrl)));
   });
   let projectSubscription;
-  ownedSession.protocol.handle('opendirector', request => proxyRequest(request, host, async (url, options) => {
-    const pathname = new URL(url).pathname;
-    if (options.method === 'GET' && /^\/api\/creation\/projects\/[^/]+\/subscribe$/.test(pathname)) {
-      // Chromium can leave the upstream stream open after the renderer switches projects.
-      projectSubscription?.abort();
-      projectSubscription = new AbortController();
-      options.signal = AbortSignal.any([options.signal, projectSubscription.signal]);
+  ownedSession.protocol.handle('opendirector', request => {
+    const returned = new URL(request.url).pathname.match(/^\/_returned\/([0-9a-f-]{36})$/i);
+    if (returned && request.method === 'GET') {
+      const entry = filmReturnDownloads.get(returned[1]);
+      if (!entry || Date.now() - entry.createdAt > 30 * 60 * 1000) {
+        filmReturnDownloads.delete(returned[1]);
+        return new Response(null, { status: 404 });
+      }
+      const types = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm' };
+      return new Response(Readable.toWeb(createReadStream(entry.path)), {
+        headers: {
+          'content-type': types[extname(entry.path).toLowerCase()] ?? 'application/octet-stream',
+          'content-length': String(entry.byteSize),
+          'cache-control': 'no-store',
+        },
+      });
     }
-    // Electron net.fetch buffers request streams internally. The private Host
-    // upload uses Node fetch to send the body incrementally over loopback.
-    // Asset reads use it too so large response bodies reach the renderer.
-    const assetMedia = options.method === 'GET' &&
-      /^\/api\/creation\/projects\/[^/]+\/assets\/[^/]+\/content$/.test(pathname);
-    return options.duplex || assetMedia ? fetch(url, options) : net.fetch(url, options);
-  }, playback));
+    return proxyRequest(request, host, async (url, options) => {
+      const pathname = new URL(url).pathname;
+      if (options.method === 'GET' && /^\/api\/creation\/projects\/[^/]+\/subscribe$/.test(pathname)) {
+        // Chromium can leave the upstream stream open after the renderer switches projects.
+        projectSubscription?.abort();
+        projectSubscription = new AbortController();
+        options.signal = AbortSignal.any([options.signal, projectSubscription.signal]);
+      }
+      // Electron net.fetch buffers request streams internally. The private Host
+      // upload uses Node fetch to send the body incrementally over loopback.
+      // Asset reads use it too so large response bodies reach the renderer.
+      const assetMedia = options.method === 'GET' &&
+        /^\/api\/creation\/projects\/[^/]+\/assets\/[^/]+\/content$/.test(pathname);
+      return options.duplex || assetMedia ? fetch(url, options) : net.fetch(url, options);
+    }, playback);
+  });
   ownedSession.on('will-download', (_event, item) => item.setSaveDialogOptions({ title: text().save }));
   window = new BrowserWindow({ width: 1440, height: 960, minWidth: 800, minHeight: 600, show: false, title: '心哥导演台',
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 18 },
@@ -305,6 +382,7 @@ async function start() {
     }
     return { action: 'deny' };
   });
+  window.webContents.on('did-start-loading', () => { filmReturnRendererReady = false; });
   window.webContents.on('will-navigate', (event, url) => { if (!ownedURL(url)) event.preventDefault(); });
   window.webContents.on('render-process-gone', (_event, { reason, exitCode }) => {
     exporting = false;

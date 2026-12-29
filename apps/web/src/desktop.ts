@@ -8,12 +8,22 @@ export interface DesktopBridge {
   videoPlayback?(project: string, asset: string, revision: number): Promise<string | undefined>;
   /** Desktop only: land the exported film package and open it in XinGe Film Studio. */
   openInXinGeFilm?(request: { title: string; zip: ArrayBuffer }): Promise<{ path: string }>;
+  /** Desktop only: a rendered film returned from XinGe Film Studio. */
+  onFilmReturned?(callback: (film: ReturnedFilm) => void): () => void;
   registerSession(id: string): void;
   setLocale(locale: "zh-CN" | "en-US"): void;
   showMore?(): void;
   updates?: DesktopUpdates;
   setExporting(active: boolean): void;
   onMigrationDone?(callback: () => void): () => void;
+}
+
+export interface ReturnedFilm {
+  path: string;
+  title: string;
+  byteSize: number;
+  /** One-time desktop-internal download URL for importing the film. */
+  url: string;
 }
 
 export interface UpdateSnapshot {

@@ -29,13 +29,15 @@ export const timeline = {
   "timeline.action.exportZip": "XML + 素材 ZIP",
   "timeline.action.exportFilm": "送到成片台精修",
   "timeline.film.opened": "已送到心哥成片台打开，工程在 {path}",
+  "timeline.film.returned": "已收到成片台回传：{title}",
+  "timeline.film.returnSaved": "已收到成片台回传：{title}，成片已保存到 {path}",
   "timeline.film.openFallback":
     "自动打开心哥成片台失败（{error}），已改为下载工程包，解压后用成片台打开该文件夹。",
   "timeline.film.source": "心哥导演台",
   "timeline.film.target": "心哥成片台",
   "timeline.film.captions": "字幕",
   "timeline.film.readme":
-    "心哥成片台工程包\n\n解压后，用心哥成片台打开这个文件夹即可继续精剪。\nfilm.html 是剪辑表（轨道、片段位置、入出点、速度、音量），assets/ 是时间线用到的素材，captions.vtt 是文字字幕（如有），xinge-project.json 是工程清单，exchange/conversion-report.json 说明哪些保留、哪些降级。\n在成片台精修并渲染后，成片回传导演台将在下一版支持。\n",
+    "心哥成片台工程包\n\n解压后，用心哥成片台打开这个文件夹即可继续精剪。\nfilm.html 是剪辑表（轨道、片段位置、入出点、速度、音量），assets/ 是时间线用到的素材，captions.vtt 是文字字幕（如有），xinge-project.json 是工程清单，exchange/conversion-report.json 说明哪些保留、哪些降级。\n在成片台精修并渲染后，可通过回传把成片送回导演台。\n",
   "timeline.action.renderMp4": "合成 MP4",
   "timeline.action.renderTitle": "{title} · 合成",
   "timeline.action.cancelPack": "取消打包",

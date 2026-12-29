@@ -17,6 +17,11 @@ contextBridge.exposeInMainWorld('opendirectorDesktop', {
     onMenu: callback => listen('updates:menu', callback),
   },
   openInXinGeFilm: request => ipcRenderer.invoke('desktop:open-xingefilm', request),
+  onFilmReturned: callback => {
+    const unsubscribe = listen('desktop:film-returned', callback);
+    ipcRenderer.send('desktop:film-returned-ready');
+    return unsubscribe;
+  },
   registerSession: id => ipcRenderer.send('desktop:session', id),
   setLocale: locale => ipcRenderer.send('desktop:locale', locale),
   ...(['darwin', 'win32'].includes(process.platform) ? { showMore: () => ipcRenderer.send('desktop:more') } : {}),
