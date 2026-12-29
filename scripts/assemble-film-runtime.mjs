@@ -22,7 +22,7 @@
 //                   (otherwise the shell puts its own runtime/bin on PATH)
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 const args = process.argv.slice(2);
 const option = name => {
@@ -82,31 +82,75 @@ copy(join(source, 'LICENSE'), join(out, 'openfilm', 'LICENSE'));
 // Walk transitive dependencies too so a future upstream dep with its own
 // deps does not become the next MODULE_NOT_FOUND.
 const filmPkg = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
-const depRoots = [join(pkg, 'node_modules'), join(source, 'node_modules')];
-const copiedDeps = new Set();
-const copyDep = name => {
-  if (copiedDeps.has(name)) return;
-  copiedDeps.add(name);
-  const from = depRoots.map(root => join(root, name)).find(dir => existsSync(join(dir, 'package.json')));
-  if (!from) {
-    throw new Error(`Film runtime dependency ${name} not found under ${depRoots.join(' or ')}; run pnpm install in the XinGeFilm checkout first`);
+// Locate a dependency the way Node would from its parent package. Transitive
+// deps under pnpm live only in the virtual store
+// (node_modules/.pnpm/<pkg>/node_modules/<dep>), never at the top level, so
+// searching fixed roots misses them (flatbuffers, via @mediapipe/tasks-vision,
+// was the first). The parent dir must be realpath'd first: resolving through
+// the node_modules symlink would search beside the link, not beside the real
+// package in .pnpm where its siblings are.
+const locateDep = (name, parentDir) => {
+  const parentReal = realpathSync(parentDir);
+  const req = createRequire(join(parentReal, 'package.json'));
+  try { return dirname(req.resolve(`${name}/package.json`)); } catch { /* exports may hide it */ }
+  for (const root of req.resolve.paths(name) ?? []) {
+    const dir = join(root, name);
+    if (existsSync(join(dir, 'package.json'))) return realpathSync(dir);
   }
-  cpSync(realpathSync(from), join(out, 'openfilm', 'node_modules', name), { recursive: true, dereference: true });
-  const depPkg = JSON.parse(readFileSync(join(from, 'package.json'), 'utf8'));
-  for (const child of Object.keys(depPkg.dependencies ?? {})) copyDep(child);
+  try {
+    let dir = dirname(req.resolve(name));
+    while (dir !== dirname(dir)) {
+      const manifest = join(dir, 'package.json');
+      if (existsSync(manifest) && JSON.parse(readFileSync(manifest, 'utf8')).name === name) return dir;
+      dir = dirname(dir);
+    }
+  } catch { /* fall through to the error below */ }
+  return null;
 };
-for (const name of Object.keys(filmPkg.dependencies ?? {})) copyDep(name);
+// Flatten into openfilm/node_modules; a name already present at a different
+// version nests under its parent instead of silently winning/losing.
+// Breadth-first so direct dependencies claim the top level before transitive
+// ones are considered.
+const flatDeps = new Map(); // name -> version at openfilm/node_modules/<name>
+const bundled = []; // { name, parentOut } for the self-check
+const queue = Object.keys(filmPkg.dependencies ?? {})
+  .map(name => ({ name, parentDir: pkg, parentOut: join(out, 'openfilm') }));
+while (queue.length) {
+  const { name, parentDir, parentOut } = queue.shift();
+  const from = locateDep(name, parentDir);
+  if (!from) {
+    throw new Error(`Film runtime dependency ${name} not resolvable from ${parentDir}; run pnpm install in the XinGeFilm checkout first`);
+  }
+  const depPkg = JSON.parse(readFileSync(join(from, 'package.json'), 'utf8'));
+  const flatVersion = flatDeps.get(name);
+  let dest;
+  if (flatVersion === undefined) {
+    dest = join(out, 'openfilm', 'node_modules', name);
+    flatDeps.set(name, depPkg.version);
+  } else if (flatVersion === depPkg.version) {
+    bundled.push({ name, parentOut });
+    continue; // same version already flattened; its subtree is queued/copied
+  } else {
+    dest = join(parentOut, 'node_modules', name);
+    if (existsSync(join(dest, 'package.json'))) { bundled.push({ name, parentOut }); continue; }
+    console.log(`Film runtime dependency ${name}@${depPkg.version} conflicts with flattened ${flatVersion}; nesting under ${parentOut}`);
+  }
+  cpSync(from, dest, { recursive: true, dereference: true });
+  bundled.push({ name, parentOut });
+  for (const child of Object.keys(depPkg.dependencies ?? {})) {
+    queue.push({ name: child, parentDir: from, parentOut: dest });
+  }
+}
 
 // Self-check: every production dependency must resolve from the assembled
 // package exactly as the Studio server will resolve it. Fail here, in the
 // assemble step, instead of shipping a sidecar that dies on first open.
-const resolveFromFilm = createRequire(join(out, 'openfilm', 'package.json'));
-for (const name of copiedDeps) {
-  try { resolveFromFilm.resolve(name); } catch {
-    throw new Error(`Film runtime dependency ${name} does not resolve from ${join(out, 'openfilm')}`);
+for (const { name, parentOut } of bundled) {
+  try { createRequire(join(parentOut, 'package.json')).resolve(name); } catch {
+    throw new Error(`Film runtime dependency ${name} does not resolve from ${parentOut}`);
   }
 }
-console.log(`Film runtime dependencies bundled: ${[...copiedDeps].sort().join(', ')}`);
+console.log(`Film runtime dependencies bundled: ${[...flatDeps.keys()].sort().join(', ')}`);
 
 const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
 cpSync(process.execPath, join(out, 'node', nodeName));
