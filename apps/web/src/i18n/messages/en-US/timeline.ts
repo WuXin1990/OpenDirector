@@ -31,6 +31,12 @@ export const timeline = {
   "timeline.action.exportJson": "Export editable JSON",
   "timeline.action.exportFcpXml": "Export FCPXML",
   "timeline.action.exportZip": "XML + media ZIP",
+  "timeline.action.exportFilm": "Send to Film Studio",
+  "timeline.film.source": "XinGe Director",
+  "timeline.film.target": "XinGe Film Studio",
+  "timeline.film.captions": "Captions",
+  "timeline.film.readme":
+    "XinGe Film Studio project package\n\nUnzip, then open this folder in XinGe Film Studio to keep finishing.\nfilm.html is the edit sheet (tracks, clip placement, in/out points, speed, volume), assets/ holds the media the timeline uses, captions.vtt holds text captions when present, xinge-project.json is the project manifest, and exchange/conversion-report.json states what was preserved and what was downgraded.\nReturning the rendered film to the director app arrives in the next version.\n",
   "timeline.action.renderMp4": "Render MP4",
   "timeline.action.renderTitle": "{title} · Render",
   "timeline.action.cancelPack": "Cancel packaging",

@@ -59,7 +59,11 @@ import { CanvasIcon } from "../canvas/CanvasIcon";
 import "./timeline-editor.css";
 import { downloadFile, downloadFilename } from "../library/assets";
 import { mediaBlobDataUrl } from "../media-tools/localMediaRuntime";
-import { exportTimelineFcpxml, exportTimelinePackage } from "./timelineExport";
+import {
+  exportTimelineFcpxml,
+  exportTimelineFilmPackage,
+  exportTimelinePackage,
+} from "./timelineExport";
 import type { LinkedMediaResult } from "../canvas/linkedResults";
 import { AssetMedia } from "../library/useAssetMedia.tsx";
 import { fetchMediaSource } from "../../backend/creationClient.ts";
@@ -851,14 +855,16 @@ export function TimelineEditor({
       );
     }
   };
-  const exportPackage = async () => {
+  const exportPackage = async (film = false) => {
     if (!textInputValid || gestureActive.current) return;
     const controller = beginLoad(),
       snapshot = copyTimeline(timelineRef.current);
     setPlaying(false);
     setPackageProgress(0);
     try {
-      const blob = await exportTimelinePackage(
+      const blob = await (film
+        ? exportTimelineFilmPackage
+        : exportTimelinePackage)(
         snapshot,
         node.data.title,
         controller.signal,
@@ -868,7 +874,10 @@ export function TimelineEditor({
         onReadMediaResource,
       );
       if (ownsLoad(controller))
-        downloadFile(blob, `${node.data.title || "timeline"}.fcpxml.zip`);
+        downloadFile(
+          blob,
+          `${node.data.title || "timeline"}.${film ? "xingefilm" : "fcpxml"}.zip`,
+        );
     } catch (error) {
       if (ownsLoad(controller))
         setError(
@@ -1420,6 +1429,12 @@ export function TimelineEditor({
             onClick={() => void exportPackage()}
           >
             {t("timeline.action.exportZip")}
+          </button>
+          <button
+            disabled={busy || !duration || !textInputValid || gesturePending}
+            onClick={() => void exportPackage(true)}
+          >
+            {t("timeline.action.exportFilm")}
           </button>
           <button
             disabled={busy || !duration || !textInputValid || gesturePending}

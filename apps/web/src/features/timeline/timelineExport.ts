@@ -73,12 +73,13 @@ function extension(asset: CanvasResource): string {
 }
 export function timelineExportAssets(
   timeline: TimelineData,
+  options: { directory?: string; usedOnly?: boolean } = {},
 ): TimelineExportAsset[] {
   const error = timelineError(timeline);
   if (error) throw new Error(error);
   const assets = new Map<string, CanvasResource>();
   for (const asset of [
-    ...timelineImportedAssets(timeline),
+    ...(options.usedOnly ? [] : timelineImportedAssets(timeline)),
     ...timelineSegments(timeline).map(({ clip }) => clip.resource),
   ]) {
     if (!asset.src)
@@ -100,7 +101,7 @@ export function timelineExportAssets(
     return {
       resource,
       ref: `a${index + 1}`,
-      path: `media/${String(index + 1).padStart(3, "0")}-${stem}.${extension(resource)}`,
+      path: `${options.directory ?? "media"}/${String(index + 1).padStart(3, "0")}-${stem}.${extension(resource)}`,
     };
   });
 }
@@ -365,6 +366,264 @@ export async function exportTimelinePackage(
     path: "README.txt",
     content: new Blob([tNow("errors.export.readme")]),
   });
+  const zip = await createTimelineZip(entries, signal);
+  progress(1);
+  return zip;
+}
+
+/** Seconds for film.html attributes: microseconds, no trailing zeros. */
+function filmSeconds(value: number): string {
+  if (!Number.isFinite(value) || value < 0)
+    throw new Error(tNow("errors.export.range"));
+  return String(Math.round(value * 1_000_000) / 1_000_000);
+}
+function filmClipId(raw: string, used: Set<string>): string {
+  const base =
+    `clip-${raw.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "")}` ||
+    "clip";
+  let id = base,
+    suffix = 2;
+  while (used.has(id)) id = `${base}-${suffix++}`;
+  used.add(id);
+  return id;
+}
+function vttTime(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds * 1000));
+  const ms = total % 1000,
+    s = Math.floor(total / 1000) % 60,
+    m = Math.floor(total / 60_000) % 60,
+    h = Math.floor(total / 3_600_000);
+  const pad = (value: number, length = 2) => String(value).padStart(length, "0");
+  return `${pad(h)}:${pad(m)}:${pad(s)}.${pad(ms, 3)}`;
+}
+const vttText = (text: string) =>
+  text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/-->/g, "--&gt;");
+
+/** WebVTT captions for text overlays; cue times are finished-film times. */
+export function exportTimelineCaptionsVtt(timeline: TimelineData): string {
+  const cues = [...(timeline.overlays ?? [])]
+    .filter((overlay) => overlay.text.trim() && overlay.end > overlay.start)
+    .sort((a, b) => a.start - b.start)
+    .map(
+      (overlay) =>
+        `${vttTime(overlay.start)} --> ${vttTime(overlay.end)}\n${vttText(overlay.text.trim())}`,
+    );
+  return `WEBVTT\n\n${cues.join("\n\n")}${cues.length ? "\n" : ""}`;
+}
+
+function filmAssets(timeline: TimelineData): TimelineExportAsset[] {
+  const assets = timelineExportAssets(timeline, {
+    directory: "assets",
+    usedOnly: true,
+  });
+  for (const { resource } of assets)
+    if (!["image", "video", "audio"].includes(resource.kind))
+      throw new Error(tNow("errors.export.textUnsupported"));
+  return assets;
+}
+
+/**
+ * A XinGe Film Studio project sheet: one section per track (first on top),
+ * clips placed with at, source trims in the #t fragment. Assets live in
+ * assets/ beside film.html, so the exported folder opens as-is.
+ */
+export function exportTimelineFilmHtml(
+  timeline: TimelineData,
+  title: string,
+): string {
+  const assets = filmAssets(timeline),
+    duration = timelineDuration(timeline);
+  if (!duration) throw new Error(tNow("errors.export.emptyTimeline"));
+  const refs = new Map(assets.map((asset) => [keyOf(asset.resource), asset]));
+  const segments = timelineSegments(timeline);
+  const usedIds = new Set<string>();
+  const sections = timeline.tracks.map((track) => {
+    const clips = segments
+      .filter((segment) => segment.track.id === track.id)
+      .map(({ clip, start, end }) => {
+        const asset = refs.get(keyOf(clip.resource))!;
+        const path = asset.path.split("/").map(encodeURIComponent).join("/");
+        const fragment =
+          clip.resource.kind === "image"
+            ? `#t=0,${filmSeconds(end - start)}`
+            : `#t=${filmSeconds(clip.inPoint)},${filmSeconds(clip.outPoint)}`;
+        const attrs = [
+          `id="${xml(filmClipId(clip.id, usedIds))}"`,
+          `src="${xml(path + fragment)}"`,
+          `at="${filmSeconds(start)}"`,
+          `title="${xml(clip.resource.title)}"`,
+        ];
+        if (clip.speed !== 1) attrs.push(`speed="${filmSeconds(clip.speed)}"`);
+        if (clip.resource.kind !== "image")
+          attrs.push(`volume="${filmSeconds(clip.volume)}"`);
+        if (clip.muted) attrs.push("muted");
+        if (clip.resource.assetId)
+          attrs.push(`data-xinge-asset-id="${xml(clip.resource.assetId)}"`);
+        if (clip.resource.nodeId)
+          attrs.push(`data-xinge-node-id="${xml(clip.resource.nodeId)}"`);
+        if (clip.resource.kind === "audio")
+          return `    <audio ${attrs.join(" ")}></audio>`;
+        const style = `position:absolute;left:0;top:0;width:${timeline.width}px;height:${timeline.height}px;object-fit:contain`;
+        const tag = clip.resource.kind === "image" ? "img" : "video";
+        return `    <${tag} ${attrs.join(" ")} style="${style}"></${tag}>`;
+      })
+      .join("\n");
+    return `  <section title="${xml(track.title)}"${track.muted ? " muted" : ""}>\n${clips}\n  </section>`;
+  });
+  const captions = (timeline.overlays ?? []).some(
+    (overlay) => overlay.text.trim() && overlay.end > overlay.start,
+  )
+    ? `  <section title="${xml(tNow("timeline.film.captions"))}">\n    <track kind="captions" src="captions.vtt" srclang="zh" label="${xml(tNow("timeline.film.captions"))}">\n  </section>\n`
+    : "";
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=${timeline.width}, height=${timeline.height}">
+<title>${xml(title || "Timeline")}</title>
+</head>
+<body style="margin:0;background:#000;overflow:hidden">
+${captions}${sections.join("\n")}
+</body>
+</html>
+`;
+}
+
+async function sha256Hex(blob: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    await blob.arrayBuffer(),
+  );
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/**
+ * The minimum bridge package: unzip and the folder opens in XinGe Film
+ * Studio. Auto-launching the desktop app and returning the rendered film
+ * are later slices; the conversion report states every downgrade plainly.
+ */
+export async function exportTimelineFilmPackage(
+  timeline: TimelineData,
+  title: string,
+  signal: AbortSignal,
+  progress: (value: number) => void = () => {},
+  read: (
+    resource: CanvasResource,
+    signal: AbortSignal,
+  ) => Promise<Blob> = readLocalResource,
+): Promise<Blob> {
+  const html = exportTimelineFilmHtml(timeline, title);
+  const assets = filmAssets(timeline);
+  const duration = timelineDuration(timeline);
+  const overlays = (timeline.overlays ?? []).filter(
+    (overlay) => overlay.text.trim() && overlay.end > overlay.start,
+  );
+  const entries: ZipEntry[] = [
+    { path: "film.html", content: new Blob([html], { type: "text/html" }) },
+  ];
+  const assetRecords = [];
+  for (const [index, asset] of assets.entries()) {
+    signal.throwIfAborted();
+    const content = await read(asset.resource, signal);
+    signal.throwIfAborted();
+    if (!content.size)
+      throw new Error(
+        tNow("errors.export.emptyFile", { title: asset.resource.title }),
+      );
+    entries.push({ path: asset.path, content });
+    assetRecords.push({
+      path: asset.path,
+      title: asset.resource.title,
+      kind: asset.resource.kind,
+      ...(asset.resource.assetId ? { assetId: asset.resource.assetId } : {}),
+      ...(asset.resource.nodeId ? { nodeId: asset.resource.nodeId } : {}),
+      sha256: await sha256Hex(content),
+      byteSize: content.size,
+    });
+    progress((index + 1) / (assets.length + 1));
+  }
+  if (overlays.length)
+    entries.push({
+      path: "captions.vtt",
+      content: new Blob([exportTimelineCaptionsVtt(timeline)], {
+        type: "text/vtt",
+      }),
+    });
+  const refs = new Map(assets.map((asset) => [keyOf(asset.resource), asset]));
+  const manifest = {
+    format: "xinge-bridge",
+    version: 1,
+    source: tNow("timeline.film.source"),
+    target: tNow("timeline.film.target"),
+    title,
+    fps: timeline.fps,
+    width: timeline.width,
+    height: timeline.height,
+    duration,
+    exportedAt: new Date().toISOString(),
+    assets: assetRecords,
+    clips: timelineSegments(timeline).map(({ track, clip, start, end }) => ({
+      clipId: clip.id,
+      trackId: track.id,
+      kind: clip.resource.kind,
+      at: start,
+      duration: end - start,
+      inPoint: clip.inPoint,
+      outPoint: clip.outPoint,
+      speed: clip.speed,
+      volume: clip.volume,
+      muted: clip.muted,
+      assetPath: refs.get(keyOf(clip.resource))!.path,
+    })),
+  };
+  const downgraded: string[] = [];
+  if (overlays.length)
+    downgraded.push(
+      "text-overlay-style: overlay position, font, size, color, background and stroke become plain WebVTT captions",
+    );
+  if (timeline.fonts?.length)
+    downgraded.push("timeline-fonts: font files are not embedded in this package");
+  const report = {
+    format: "xinge-conversion-report",
+    version: 1,
+    preserved: [
+      "track-order-and-mute",
+      "clip-order-and-timeline-start",
+      "source-trim-in-out",
+      "speed",
+      "volume-and-clip-mute",
+      "stage-size",
+      ...(overlays.length ? ["caption-text-and-timing"] : []),
+    ],
+    downgraded,
+    warnings: [
+      "visual-clips-fit-stage: visual clips are fitted to the full stage with object-fit contain",
+    ],
+  };
+  entries.push(
+    {
+      path: "xinge-project.json",
+      content: new Blob([`${JSON.stringify(manifest, null, 2)}\n`], {
+        type: "application/json",
+      }),
+    },
+    {
+      path: "exchange/conversion-report.json",
+      content: new Blob([`${JSON.stringify(report, null, 2)}\n`], {
+        type: "application/json",
+      }),
+    },
+    {
+      path: "README.txt",
+      content: new Blob([tNow("timeline.film.readme")]),
+    },
+  );
   const zip = await createTimelineZip(entries, signal);
   progress(1);
   return zip;
