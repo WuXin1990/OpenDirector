@@ -28,6 +28,9 @@ export const timeline = {
   "timeline.action.exportFcpXml": "导出 FCPXML",
   "timeline.action.exportZip": "XML + 素材 ZIP",
   "timeline.action.exportFilm": "送到成片台精修",
+  "timeline.film.opened": "已送到心哥成片台打开，工程在 {path}",
+  "timeline.film.openFallback":
+    "自动打开心哥成片台失败（{error}），已改为下载工程包，解压后用成片台打开该文件夹。",
   "timeline.film.source": "心哥导演台",
   "timeline.film.target": "心哥成片台",
   "timeline.film.captions": "字幕",

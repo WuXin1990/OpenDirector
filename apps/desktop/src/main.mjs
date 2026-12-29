@@ -13,6 +13,7 @@ import { messages, localeFor } from './locale.mjs';
 import { commandPath } from './command.mjs';
 import { showCommandGuide } from './command-guide.mjs';
 import { permissionGranted } from './permissions.mjs';
+import { openInXinGeFilm } from './xingefilm-bridge.mjs';
 
 app.setName('心哥导演台');
 const desktopChrome = ['darwin', 'win32'].includes(process.platform);
@@ -115,6 +116,13 @@ ipcMain.on('desktop:legacy-project', (event, value) => {
 });
 ipcMain.on('desktop:exporting', (event, value) => {
   if (trusted(event) && typeof value === 'boolean') exporting = value;
+});
+ipcMain.handle('desktop:open-xingefilm', async (event, request) => {
+  if (!trusted(event)) throw new Error('Untrusted sender');
+  return openInXinGeFilm(request, {
+    homeDir: homedir(),
+    openExternal: url => shell.openExternal(url),
+  });
 });
 
 function migrationAction() {

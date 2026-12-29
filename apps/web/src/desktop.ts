@@ -6,6 +6,8 @@ export interface DesktopBridge {
   openCanvas?(context: { project: string; session: string }, file: File): Promise<
     import("./features/library/canvasArchive.ts").StagedCanvas | { errorCode: string; message?: string } | undefined>;
   videoPlayback?(project: string, asset: string, revision: number): Promise<string | undefined>;
+  /** Desktop only: land the exported film package and open it in XinGe Film Studio. */
+  openInXinGeFilm?(request: { title: string; zip: ArrayBuffer }): Promise<{ path: string }>;
   registerSession(id: string): void;
   setLocale(locale: "zh-CN" | "en-US"): void;
   showMore?(): void;

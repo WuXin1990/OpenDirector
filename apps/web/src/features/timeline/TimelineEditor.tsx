@@ -873,11 +873,34 @@ export function TimelineEditor({
         },
         onReadMediaResource,
       );
-      if (ownsLoad(controller))
-        downloadFile(
-          blob,
-          `${node.data.title || "timeline"}.${film ? "xingefilm" : "fcpxml"}.zip`,
-        );
+      if (!ownsLoad(controller)) return;
+      const openInFilm = film
+        ? window.opendirectorDesktop?.openInXinGeFilm
+        : undefined;
+      if (openInFilm) {
+        try {
+          const result = await openInFilm({
+            title: node.data.title || "timeline",
+            zip: await blob.arrayBuffer(),
+          });
+          if (ownsLoad(controller)) {
+            setError("");
+            setNativeMessage(t("timeline.film.opened", { path: result.path }));
+          }
+          return;
+        } catch (error) {
+          if (!ownsLoad(controller)) return;
+          setNativeMessage(
+            t("timeline.film.openFallback", {
+              error: error instanceof Error ? error.message : String(error),
+            }),
+          );
+        }
+      }
+      downloadFile(
+        blob,
+        `${node.data.title || "timeline"}.${film ? "xingefilm" : "fcpxml"}.zip`,
+      );
     } catch (error) {
       if (ownsLoad(controller))
         setError(

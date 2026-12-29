@@ -1,0 +1,252 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { inflateRaw } from 'node:zlib';
+import { promisify } from 'node:util';
+
+const inflate = promisify(inflateRaw);
+
+export const MAX_FILM_ZIP_BYTES = 2 * 1024 * 1024 * 1024;
+export const MAX_FILM_ZIP_ENTRIES = 10_000;
+export const MAX_FILM_UNCOMPRESSED_BYTES = 8 * 1024 * 1024 * 1024;
+
+const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
+  let crc = index;
+  for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  return crc >>> 0;
+});
+
+function crc32(buffer) {
+  let crc = 0xffffffff;
+  for (const byte of buffer) crc = crcTable[(crc ^ byte) & 255] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/** Folder-safe project title: no separators, Windows-illegal characters or trailing dots. */
+export function sanitizeProjectTitle(title) {
+  const cleaned = String(title ?? '')
+    .replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/g, '');
+  const limited = Array.from(cleaned).slice(0, 64).join('').replace(/[. ]+$/g, '');
+  return limited || 'timeline';
+}
+
+function stamp(date) {
+  const pad = value => String(value).padStart(2, '0');
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
+    `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+
+export function filmProjectDirName(title, date = new Date()) {
+  return `${sanitizeProjectTitle(title)}-${stamp(date)}`;
+}
+
+/** Agreed launch link with 心哥成片台; the token is verified against exchange/open-request.json. */
+export function buildFilmOpenUrl(projectPath, token) {
+  return `xingefilm://open?project=${encodeURIComponent(projectPath)}&token=${encodeURIComponent(token)}`;
+}
+
+function validateEntryPath(name) {
+  if (!name || name.includes('\\') || name.startsWith('/') || /^[a-zA-Z]:/.test(name)) {
+    throw new Error(`Unsafe zip entry path: ${name}`);
+  }
+  const segments = name.split('/');
+  const body = name.endsWith('/') ? segments.slice(0, -1) : segments;
+  if (!body.length || body.some(segment => !segment || segment === '.' || segment === '..')) {
+    throw new Error(`Unsafe zip entry path: ${name}`);
+  }
+}
+
+/**
+ * Parse the central directory of a zip produced by the timeline exporter.
+ * Only store (0) and deflate (8) entries are accepted; anything else,
+ * encrypted, symlinked, duplicated or path-escaping is rejected before
+ * a single byte is written to disk.
+ */
+export function parseFilmZip(buffer) {
+  if (buffer.length < 22) throw new Error('Film package is not a zip file');
+  let eocd = -1;
+  const scanStart = Math.max(0, buffer.length - (22 + 0xffff));
+  for (let offset = buffer.length - 22; offset >= scanStart; offset--) {
+    if (buffer.readUInt32LE(offset) === 0x06054b50 &&
+        offset + 22 + buffer.readUInt16LE(offset + 20) === buffer.length) {
+      eocd = offset;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error('Film package is not a zip file');
+  const count = buffer.readUInt16LE(eocd + 10);
+  const directorySize = buffer.readUInt32LE(eocd + 12);
+  const directoryOffset = buffer.readUInt32LE(eocd + 16);
+  if (count === 0xffff || directorySize === 0xffffffff || directoryOffset === 0xffffffff) {
+    throw new Error('ZIP64 film packages are not supported');
+  }
+  if (!count || count > MAX_FILM_ZIP_ENTRIES) {
+    throw new Error(`Film package entry count out of range: ${count}`);
+  }
+  if (directoryOffset + directorySize > eocd) throw new Error('Film package directory is corrupt');
+
+  const entries = [];
+  const seen = new Set();
+  let totalUncompressed = 0;
+  let offset = directoryOffset;
+  for (let index = 0; index < count; index++) {
+    if (offset + 46 > eocd || buffer.readUInt32LE(offset) !== 0x02014b50) {
+      throw new Error('Film package directory is corrupt');
+    }
+    const flags = buffer.readUInt16LE(offset + 8);
+    const method = buffer.readUInt16LE(offset + 10);
+    const crc = buffer.readUInt32LE(offset + 16);
+    const compressedSize = buffer.readUInt32LE(offset + 20);
+    const uncompressedSize = buffer.readUInt32LE(offset + 24);
+    const nameLength = buffer.readUInt16LE(offset + 28);
+    const extraLength = buffer.readUInt16LE(offset + 30);
+    const commentLength = buffer.readUInt16LE(offset + 32);
+    const externalAttributes = buffer.readUInt32LE(offset + 38);
+    const localOffset = buffer.readUInt32LE(offset + 42);
+    const nameStart = offset + 46;
+    const nameEnd = nameStart + nameLength;
+    if (nameEnd + extraLength + commentLength > eocd) {
+      throw new Error('Film package directory is corrupt');
+    }
+    let name;
+    try {
+      name = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(nameStart, nameEnd));
+    } catch {
+      throw new Error('Film package entry name is not valid UTF-8');
+    }
+    validateEntryPath(name);
+    const key = name.toLowerCase();
+    if (seen.has(key)) throw new Error(`Duplicate zip entry: ${name}`);
+    seen.add(key);
+    if (flags & 1) throw new Error(`Encrypted zip entry is not supported: ${name}`);
+    if (method !== 0 && method !== 8) {
+      throw new Error(`Unsupported zip compression method ${method}: ${name}`);
+    }
+    const unixMode = (externalAttributes >>> 16) & 0o170000;
+    if (unixMode === 0o120000) throw new Error(`Symlink zip entry is not supported: ${name}`);
+    if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) {
+      throw new Error('ZIP64 film packages are not supported');
+    }
+    totalUncompressed += uncompressedSize;
+    if (totalUncompressed > MAX_FILM_UNCOMPRESSED_BYTES) {
+      throw new Error('Film package uncompressed size exceeds the limit');
+    }
+    entries.push({ name, method, crc, compressedSize, uncompressedSize, localOffset,
+      directory: name.endsWith('/') });
+    offset = nameEnd + extraLength + commentLength;
+  }
+  return entries;
+}
+
+async function entryData(buffer, entry) {
+  const offset = entry.localOffset;
+  if (offset + 30 > buffer.length || buffer.readUInt32LE(offset) !== 0x04034b50) {
+    throw new Error(`Film package entry is corrupt: ${entry.name}`);
+  }
+  const nameLength = buffer.readUInt16LE(offset + 26);
+  const extraLength = buffer.readUInt16LE(offset + 28);
+  const dataStart = offset + 30 + nameLength + extraLength;
+  const dataEnd = dataStart + entry.compressedSize;
+  if (dataEnd > buffer.length) throw new Error(`Film package entry is corrupt: ${entry.name}`);
+  const compressed = buffer.subarray(dataStart, dataEnd);
+  let data;
+  if (entry.method === 0) {
+    data = Buffer.from(compressed);
+  } else {
+    try {
+      data = await inflate(compressed, { maxOutputLength: entry.uncompressedSize });
+    } catch (error) {
+      throw new Error(`Film package entry cannot be inflated: ${entry.name} (${error.message})`);
+    }
+  }
+  if (data.length !== entry.uncompressedSize || crc32(data) !== entry.crc) {
+    throw new Error(`Film package entry failed its integrity check: ${entry.name}`);
+  }
+  return data;
+}
+
+export async function extractFilmZip(buffer, destination) {
+  const entries = parseFilmZip(buffer);
+  for (const entry of entries) {
+    const target = join(destination, ...entry.name.split('/').filter(Boolean));
+    if (entry.directory) {
+      await mkdir(target, { recursive: true });
+      continue;
+    }
+    const data = await entryData(buffer, entry);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, data, { flag: 'wx' });
+  }
+  return entries;
+}
+
+async function requireFile(path, label) {
+  const info = await stat(path).catch(() => null);
+  if (!info?.isFile()) throw new Error(`Film package is missing ${label}`);
+}
+
+/**
+ * Land the exported package under ~/XinGeFilm Projects/<title>-<timestamp>/
+ * and ask 心哥成片台 to open it. The one-time token in
+ * exchange/open-request.json proves the request came from this export.
+ * If launching fails the unpacked project stays on disk and the error
+ * names its path, so the user can open the folder manually.
+ */
+export async function openInXinGeFilm(request, { homeDir, openExternal, now = new Date(), uuid = randomUUID }) {
+  const title = request?.title;
+  const zip = request?.zip;
+  if (typeof title !== 'string' || title.length > 500) {
+    throw new Error('Film package title is invalid');
+  }
+  const buffer = zip instanceof ArrayBuffer ? Buffer.from(zip)
+    : ArrayBuffer.isView(zip) ? Buffer.from(zip.buffer, zip.byteOffset, zip.byteLength)
+    : null;
+  if (!buffer || !buffer.length || buffer.length > MAX_FILM_ZIP_BYTES) {
+    throw new Error('Film package size is out of range');
+  }
+  parseFilmZip(buffer);
+
+  const base = join(homeDir, 'XinGeFilm Projects');
+  await mkdir(base, { recursive: true });
+  const name = filmProjectDirName(title, now);
+  let destination = join(base, name);
+  for (let suffix = 2; ; suffix++) {
+    try {
+      await mkdir(destination);
+      break;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      destination = join(base, `${name}-${suffix}`);
+    }
+  }
+
+  try {
+    await extractFilmZip(buffer, destination);
+    await requireFile(join(destination, 'film.html'), 'film.html');
+    await requireFile(join(destination, 'xinge-project.json'), 'xinge-project.json');
+  } catch (error) {
+    await rm(destination, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
+
+  const token = uuid();
+  await mkdir(join(destination, 'exchange'), { recursive: true });
+  await writeFile(join(destination, 'exchange', 'open-request.json'), JSON.stringify({
+    format: 'xinge-bridge-open',
+    version: 1,
+    token,
+    createdAt: now.toISOString(),
+    source: '心哥导演台',
+  }, null, 2) + '\n', { flag: 'wx' });
+
+  try {
+    await openExternal(buildFilmOpenUrl(destination, token));
+  } catch (error) {
+    throw new Error(
+      `XinGe Film Studio could not be opened (${error.message}); project saved at ${destination}`);
+  }
+  return { path: destination };
+}

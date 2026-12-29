@@ -32,6 +32,9 @@ export const timeline = {
   "timeline.action.exportFcpXml": "Export FCPXML",
   "timeline.action.exportZip": "XML + media ZIP",
   "timeline.action.exportFilm": "Send to Film Studio",
+  "timeline.film.opened": "Opened in XinGe Film Studio; project at {path}",
+  "timeline.film.openFallback":
+    "Opening XinGe Film Studio failed ({error}); downloaded the project package instead. Unzip it and open the folder in Film Studio.",
   "timeline.film.source": "XinGe Director",
   "timeline.film.target": "XinGe Film Studio",
   "timeline.film.captions": "Captions",
