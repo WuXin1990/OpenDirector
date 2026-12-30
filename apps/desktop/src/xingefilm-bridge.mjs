@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, createReadStream } from 'node:fs';
+import { constants, createReadStream, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { copyFile, lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { inflateRaw } from 'node:zlib';
@@ -321,7 +321,7 @@ function validateReturnRelativeFile(file) {
   return extension;
 }
 
-async function sha256File(path) {
+export async function sha256File(path) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(path)) hash.update(chunk);
   return hash.digest('hex');
@@ -460,4 +460,139 @@ export async function receiveReturnedFilm(url, { homeDir, baseDir, now = new Dat
     sha256,
     sourceProject: project,
   };
+}
+
+/** Newest rendered film in a project folder (root or exports/), never a source asset. */
+function latestFilmIn(dir, relativePrefix) {
+  let best = null;
+  let entries;
+  try { entries = readdirSync(dir, { withFileTypes: true }); }
+  catch { return null; }
+  for (const entry of entries) {
+    if (!entry.isFile() || !/\.(mp4|mov|webm)$/i.test(entry.name)) continue;
+    const file = join(dir, entry.name);
+    try {
+      const info = statSync(file);
+      if (!info.size) continue;
+      if (!best || info.mtimeMs > best.mtimeMs) {
+        best = { file, name: entry.name,
+          relative: relativePrefix ? `${relativePrefix}/${entry.name}` : entry.name,
+          byteSize: info.size, mtimeMs: info.mtimeMs };
+      }
+    } catch { /* vanished meanwhile */ }
+  }
+  return best;
+}
+
+export function findLatestRenderedFilm(projectDir) {
+  const candidates = [latestFilmIn(projectDir, ''), latestFilmIn(join(projectDir, 'exports'), 'exports')]
+    .filter(Boolean).sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const best = candidates[0];
+  return best ? { file: best.file, relative: best.relative, byteSize: best.byteSize } : null;
+}
+
+/**
+ * Write the one-time return request for a rendered film inside a bridge
+ * project and return the xingedirector:// link. 心哥成片台 (the separate
+ * app) performs the same exchange when the user returns a film; the
+ * director shell uses this in smoke to prove the receiving chain.
+ */
+export async function prepareFilmReturn(projectDir, { now = new Date(), uuid = randomUUID } = {}) {
+  let title = projectDir.split(/[\\/]/).filter(Boolean).pop() || 'film';
+  let manifest = null;
+  try {
+    const parsed = JSON.parse(readFileSync(join(projectDir, 'xinge-project.json'), 'utf8'));
+    if (parsed && typeof parsed === 'object') manifest = parsed;
+    if (typeof manifest?.title === 'string' && manifest.title) title = manifest.title;
+  } catch { /* no bridge manifest yet */ }
+  const film = findLatestRenderedFilm(projectDir);
+  if (!film) return null;
+  if (manifest?.format !== 'xinge-bridge') {
+    writeFileSync(join(projectDir, 'xinge-project.json'), JSON.stringify({
+      ...(manifest ?? {}), format: 'xinge-bridge', version: 1, title,
+    }, null, 2) + '\n');
+  }
+  const token = uuid();
+  mkdirSync(join(projectDir, 'exchange'), { recursive: true });
+  writeFileSync(join(projectDir, 'exchange', 'return-request.json'), JSON.stringify({
+    format: 'xinge-bridge-return', version: 1, token,
+    createdAt: now.toISOString(), source: '心哥成片台',
+    file: film.relative, sha256: await sha256File(film.file),
+    byteSize: film.byteSize, title,
+  }, null, 2) + '\n');
+  return `xingedirector://return?project=${encodeURIComponent(projectDir)}&token=${token}`;
+}
+
+// Minimal timeline-export package (film.html + assets/clip.mp4 +
+// xinge-project.json + conversion report), store-only zip, mirroring
+// exportTimelineFilmPackage's layout for the packaged smoke.
+export function buildSmokeFilmPackage(clipBytes) {
+  const entries = [
+    ['film.html', Buffer.from([
+      '<!doctype html>',
+      '<html lang="zh-CN"><head><meta charset="utf-8">',
+      '<meta name="viewport" content="width=320, height=180">',
+      '<title>smoke-timeline</title></head>',
+      '<body style="margin:0;background:#000;overflow:hidden">',
+      '  <section title="smoke">',
+      '    <video id="clip" src="assets/clip.mp4#t=0,1" at="0" title="clip"',
+      '      style="left:0;top:0;width:320px;height:180px;object-fit:contain"></video>',
+      '  </section>',
+      '</body></html>',
+      '',
+    ].join('\n'), 'utf8')],
+    ['assets/clip.mp4', clipBytes],
+    ['xinge-project.json', Buffer.from(JSON.stringify({
+      format: 'xinge-bridge', version: 1, title: 'smoke-timeline',
+      fps: 30, width: 320, height: 180, duration: 1,
+      assets: [{ path: 'assets/clip.mp4', kind: 'video',
+        sha256: createHash('sha256').update(clipBytes).digest('hex'),
+        byteSize: clipBytes.length }],
+      clips: [{ clipId: 'clip', kind: 'video', at: 0, duration: 1,
+        inPoint: 0, outPoint: 1, assetPath: 'assets/clip.mp4' }],
+    }, null, 2) + '\n', 'utf8')],
+    ['exchange/conversion-report.json', Buffer.from(JSON.stringify({
+      format: 'xinge-conversion-report', version: 1,
+      preserved: ['track-order-and-mute', 'clip-order-and-timeline-start'],
+      downgraded: [], warnings: [],
+    }, null, 2) + '\n', 'utf8')],
+  ];
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const [name, raw] of entries) {
+    const nameBytes = Buffer.from(name, 'utf8');
+    const crc = crc32(raw);
+    const local = Buffer.alloc(30 + nameBytes.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(raw.length, 18);
+    local.writeUInt32LE(raw.length, 22);
+    local.writeUInt16LE(nameBytes.length, 26);
+    nameBytes.copy(local, 30);
+    const directory = Buffer.alloc(46 + nameBytes.length);
+    directory.writeUInt32LE(0x02014b50, 0);
+    directory.writeUInt16LE(20, 4);
+    directory.writeUInt16LE(20, 6);
+    directory.writeUInt16LE(0x0800, 8);
+    directory.writeUInt32LE(crc, 16);
+    directory.writeUInt32LE(raw.length, 20);
+    directory.writeUInt32LE(raw.length, 24);
+    directory.writeUInt16LE(nameBytes.length, 28);
+    directory.writeUInt32LE(offset, 42);
+    nameBytes.copy(directory, 46);
+    parts.push(local, raw);
+    central.push(directory);
+    offset += local.length + raw.length;
+  }
+  const centralSize = central.reduce((sum, part) => sum + part.length, 0);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(centralSize, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, ...central, end]);
 }

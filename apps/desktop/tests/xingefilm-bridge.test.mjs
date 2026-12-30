@@ -7,6 +7,9 @@ import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import {
   buildFilmOpenUrl,
+  buildSmokeFilmPackage,
+  landFilmProject,
+  prepareFilmReturn,
   directorReturnLinkFromArgv,
   extractFilmZip,
   filmProjectDirName,
@@ -295,4 +298,36 @@ test("director return link parsing is strict", () => {
     directorReturnLinkFromArgv(["app", "--flag", returnUrl("/tmp/x")]),
     returnUrl("/tmp/x"));
   assert.equal(directorReturnLinkFromArgv(["app", "xingefilm://open?project=/tmp/x"]), null);
+});
+
+test("standalone package lands readable and return request round-trips", async () => {
+  const root = await mkdtemp(join(tmpdir(), "xinge-standalone-"));
+  try {
+    const clip = Buffer.from("fake-mp4-bytes-for-bridge-test");
+    const landed = await landFilmProject(
+      { title: "第1集", zip: buildSmokeFilmPackage(clip) },
+      { baseDir: join(root, "film-projects") });
+    const filmHtml = await readFile(join(landed.path, "film.html"), "utf8");
+    assert.doesNotMatch(filmHtml, /position\s*:\s*absolute/);
+    const manifest = JSON.parse(await readFile(join(landed.path, "xinge-project.json"), "utf8"));
+    assert.equal(manifest.format, "xinge-bridge");
+    assert.equal(manifest.assets[0].sha256,
+      createHash("sha256").update(clip).digest("hex"));
+    const openRequest = JSON.parse(
+      await readFile(join(landed.path, "exchange", "open-request.json"), "utf8"));
+    assert.equal(openRequest.token, landed.token);
+    // No rendered film yet: return preparation must say so, not invent one.
+    assert.equal(await prepareFilmReturn(landed.path), null);
+    await mkdir(join(landed.path, "exports"), { recursive: true });
+    await writeFile(join(landed.path, "exports", "final.mp4"), clip);
+    const link = await prepareFilmReturn(landed.path);
+    assert.ok(link?.startsWith("xingedirector://return?"));
+    const received = await receiveReturnedFilm(link, { baseDir: join(root, "returns") });
+    assert.equal(received.byteSize, clip.length);
+    assert.equal(received.sha256, createHash("sha256").update(clip).digest("hex"));
+    // One-time: replaying the same link is rejected.
+    await assert.rejects(receiveReturnedFilm(link, { baseDir: join(root, "returns") }));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

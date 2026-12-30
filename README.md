@@ -5,7 +5,9 @@
 - 本仓库是心哥的定制版，界面品牌为「心哥导演台」，功能与上游 OpenDirector 保持一致，后续会按 AI 漫剧创作流程做本地化优化。
 - 原项目版权与署名归 ThinkFlowLab 及其贡献者所有，本定制版遵循 Apache License 2.0，协议全文见 [LICENSE](LICENSE)，第三方组件声明见 [NOTICE](NOTICE)。
 - 生成视频、图片、音频需要连接你自己的模型服务（付费 API 或本地模型），软件本身不包含模型额度。
-- 下方为上游 OpenDirector 的原始 README，安装与使用说明同样适用于本定制版；文中指向 ThinkFlowLab 的链接为上游项目地址。
+- 心哥导演台是独立软件（免安装文件夹版，数据在 exe 旁 `data/`）；成片精修由独立软件「心哥成片台」完成，时间线可一键送精修、成片可回传导入。
+- 联系心哥：抖音「心哥｜一个人做AI漫剧」；微信二维码见软件内「联系心哥」；心哥API https://xingeapi.traesite.cn ；GitHub https://github.com/WuXin1990 。更新与下载以本仓库 Releases 为准。
+- 下方为上游 OpenDirector 的原始 README，安装与使用说明同样适用于本定制版；文中指向 ThinkFlowLab 的链接为上游项目地址（版权署名），不是本定制版的下载/社区入口。
 
 ---
 
@@ -27,8 +29,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ThinkFlowLab/OpenDirector/releases/latest">
-    <img src="https://img.shields.io/github/v/release/ThinkFlowLab/OpenDirector?style=flat-square&amp;color=111111&amp;label=Release" alt="Latest release" />
+  <a href="https://github.com/WuXin1990/OpenDirector/releases">
+    <img src="https://img.shields.io/github/v/release/WuXin1990/OpenDirector?style=flat-square&amp;color=111111&amp;label=Release" alt="Latest release" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-Apache%202.0-4B5563?style=flat-square" alt="Apache 2.0 License" />
@@ -39,7 +41,7 @@
 </p>
 
 <p align="center">
-  <a href="https://thinkflowlab.github.io/OpenDirector/en/#download">
+  <a href="https://github.com/WuXin1990/OpenDirector/releases">
     <img src="https://img.shields.io/badge/Download-macOS%20%7C%20Windows-2563EB?style=flat-square" alt="Download for macOS and Windows" />
   </a>
   <a href="https://pypi.org/project/opendirector/">
@@ -50,11 +52,6 @@
   </a>
 </p>
 
-<p align="center">
-  <a href="https://space.bilibili.com/3747582748658251">
-    <img src="https://img.shields.io/badge/Bilibili-OpenDirector-00A1D6?style=flat-square&amp;logo=bilibili&amp;logoColor=white" alt="OpenDirector official Bilibili account" />
-  </a>
-</p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
@@ -166,7 +163,7 @@ https://github.com/user-attachments/assets/11babc03-e35c-40e7-b5f6-7d476b6bf11a
 
 ### Install the desktop app
 
-[Download the installer](https://thinkflowlab.github.io/OpenDirector/en/#download) for macOS (Apple Silicon) or Windows (x64 or ARM64). Install the app, then open OpenDirector.
+[Download the installer](https://github.com/WuXin1990/OpenDirector/releases) for macOS (Apple Silicon) or Windows (x64 or ARM64). Install the app, then open OpenDirector.
 
 If macOS can’t verify OpenDirector or says it’s damaged, follow the [macOS first-launch guide](docs/guides/installation.md#macos-first-launch) to check the installer and identify the alert.
 

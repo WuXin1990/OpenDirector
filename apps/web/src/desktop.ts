@@ -6,11 +6,11 @@ export interface DesktopBridge {
   openCanvas?(context: { project: string; session: string }, file: File): Promise<
     import("./features/library/canvasArchive.ts").StagedCanvas | { errorCode: string; message?: string } | undefined>;
   videoPlayback?(project: string, asset: string, revision: number): Promise<string | undefined>;
-  /** Desktop only: land the exported film package and open it in XinGe Film Studio. */
-  openInXinGeFilm?(request: { title: string; zip: ArrayBuffer }): Promise<{ path: string; internal?: boolean }>;
-  /** Desktop only: switch this window to the built-in film studio view. */
-  showFilmStudio?(): Promise<{ available: boolean }>;
-  /** Desktop only: a rendered film returned from XinGe Film Studio. */
+  /** Desktop only: land the exported film package and wake the separate XinGe Film app. */
+  openInXinGeFilm?(request: { title: string; zip: ArrayBuffer }): Promise<{ path: string; opened: boolean }>;
+  /** Desktop only: open the XinGe contact window (Douyin / WeChat QR / API / GitHub). */
+  showContact?(): Promise<boolean>;
+  /** Desktop only: a rendered film returned from the separate XinGe Film app. */
   onFilmReturned?(callback: (film: ReturnedFilm) => void): () => void;
   registerSession(id: string): void;
   setLocale(locale: "zh-CN" | "en-US"): void;

@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerMonitor, protocol, session, shell, nativeTheme, WebContentsView } from 'electron';
-import { createReadStream, createWriteStream, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerMonitor, protocol, session, shell, nativeTheme } from 'electron';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { join, dirname, extname } from 'node:path';
@@ -16,8 +16,8 @@ import { messages, localeFor } from './locale.mjs';
 import { commandPath } from './command.mjs';
 import { showCommandGuide } from './command-guide.mjs';
 import { permissionGranted } from './permissions.mjs';
-import { buildFilmOpenUrl, directorReturnLinkFromArgv, landFilmProject, receiveReturnedFilm } from './xingefilm-bridge.mjs';
-import { buildSmokeFilmPackage, createFilmStudio, filmRuntimeDiagnosis, prepareFilmReturn, sha256File } from './film-studio.mjs';
+import { buildFilmOpenUrl, buildSmokeFilmPackage, directorReturnLinkFromArgv, landFilmProject, prepareFilmReturn, receiveReturnedFilm, sha256File } from './xingefilm-bridge.mjs';
+import { releasesUrl } from './releases.mjs';
 import { execFileSync } from 'node:child_process';
 import { importLegacyWorkspace, isolatedHostEnv, legacyWorkspace, resolveUserData } from './workspace-isolation.mjs';
 
@@ -41,8 +41,8 @@ const smokeRun = process.argv.includes('--smoke');
 const resolvedData = resolveUserData({ packaged: app.isPackaged, smoke: smokeRun,
   appData: app.getPath('appData') });
 const isolated = resolvedData.source === 'env' ? resolvedData.dir : null;
-// Portable single-file exe: data lives beside the exe (data/, holding both
-// the director userData and film-studio/) so the whole app is one folder the
+// Portable single-file exe: data lives beside the exe (data/) so the
+// whole app is one folder the
 // user can move. When that folder is not writable, fall back to AppData.
 // Installed builds use their own XinGeDirector userData directory so a
 // separately installed OpenDirector cannot share the single-instance lock,
@@ -86,19 +86,6 @@ const text = () => messages[locale];
 const userData = app.getPath('userData');
 const logs = join(userData, 'logs');
 const deferredMigration = join(userData, 'legacy-migration-deferred');
-// Built-in 成片工坊: the film engine is a sidecar inside this one app.
-const filmRuntimeDir = process.env.XINGE_FILM_RUNTIME
-  ?? (app.isPackaged ? join(process.resourcesPath, 'film') : join(here, '..', 'film-runtime'));
-const filmStudio = createFilmStudio({
-  runtimeDir: filmRuntimeDir,
-  dataDir: join(userData, 'film-studio'),
-  extraPathDirs: [join(runtime, 'bin')],
-  log: message => log.write(`${message}\n`),
-});
-let filmView;
-let filmBarView;
-let filmProjectPath = null;
-const FILM_BAR_HEIGHT = 44;
 let migrationDeferred = false;
 mkdirSync(logs, { recursive: true });
 setImmediate(() => {
@@ -234,10 +221,6 @@ function queueReturnedFilm(url) {
           });
         }
       }
-      // A return means "back to the director": if the studio view is up
-      // (an external return link while editing there), switch back so the
-      // import is actually seen instead of landing behind the film view.
-      hideFilmStudio();
       showMainWindow();
     } catch {
       // Any web page can fire the protocol; invalid or forged links are
@@ -261,12 +244,6 @@ ipcMain.on('desktop:locale', (event, value) => {
   writeFileSync(join(userData, 'locale'), value, { mode: 0o600 });
   migration?.localize();
   menu();
-  // The film bar's labels are baked into its URL; reload it so a language
-  // switch does not leave the bar in the old language for the whole run.
-  if (filmBarLoaded && filmBarView && !filmBarView.webContents.isDestroyed()) {
-    void filmBarView.webContents.loadURL(filmBarUrl())
-      .catch(error => log.write(`Film bar reload failed: ${error.message}\n`));
-  }
 });
 ipcMain.on('desktop:theme', (event, value) => {
   if (trusted(event) && ['light', 'dark'].includes(value)) { nativeTheme.themeSource = value;
@@ -289,101 +266,43 @@ ipcMain.on('desktop:exporting', (event, value) => {
 });
 ipcMain.handle('desktop:open-xingefilm', async (event, request) => {
   if (!trusted(event)) throw new Error('Untrusted sender');
-  const seq = ++filmShowSeq;
   const landed = await landFilmProject(request, { baseDir: join(userData, 'film-projects') });
-  filmProjectPath = landed.path;
   try {
-    // One software: open inside the built-in 成片工坊 view, no second app.
-    const opened = await filmStudio.openProject(landed.path);
-    // The user switched back while the project was landing/opening:
-    // respect that instead of pulling the film view up again.
-    if (seq === filmShowSeq) await showFilmStudio(opened.url, seq);
-    return { path: landed.path, internal: true };
-  } catch (error) {
-    log.write(`Built-in film studio unavailable: ${error.message}\n`);
-  }
-  try {
+    // Standalone form: 心哥成片台 is a separate app; wake it through its
+    // xingefilm:// protocol with the one-time token in the landed project.
     await shell.openExternal(buildFilmOpenUrl(landed.path, landed.token));
-    return { path: landed.path, internal: false };
+    return { path: landed.path, opened: true };
   } catch (error) {
     throw new Error(
-      `XinGe Film Studio could not be opened (${error.message}); project saved at ${landed.path}`);
+      `心哥成片台 could not be opened (${error.message}); project saved at ${landed.path}`);
   }
 });
-// Shared by the topbar switch and the application menu, so both attach
-// the bar immediately, both can be cancelled by switching back while the
-// sidecar starts, and neither re-opens the film view after a cancel.
-async function requestFilmStudio() {
-  const seq = ++filmShowSeq;
-  // Attach the bar/view immediately so the click visibly lands while the
-  // sidecar starts (first start can take seconds); back works throughout.
-  try { ensureFilmViews(); filmBarView?.webContents.send('desktop:film-bar-state', { note: 'starting' }); } catch {}
-  const ready = await filmStudio.ensureStarted().catch(error => {
-    log.write(`Built-in film studio failed: ${error.message}\n`);
-    return filmStudio.status();
+let contactWindow;
+function openContactWindow() {
+  if (contactWindow && !contactWindow.isDestroyed()) {
+    contactWindow.show(); contactWindow.focus(); return contactWindow;
+  }
+  contactWindow = new BrowserWindow({ width: 460, height: 680, resizable: false,
+    minimizable: false, maximizable: false, title: text().contact, autoHideMenuBar: true,
+    parent: liveWindow() ?? undefined,
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } });
+  contactWindow.on('closed', () => { contactWindow = undefined; });
+  contactWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https:')) void shell.openExternal(url);
+    return { action: 'deny' };
   });
-  if (seq !== filmShowSeq) return { available: true, cancelled: true };
-  if (!ready.available || !ready.running) {
-    log.write(`Built-in film studio unavailable: ${JSON.stringify(filmRuntimeDiagnosis(filmRuntimeDir))}\n`);
-    hideFilmStudio();
-    return { available: false };
-  }
-  await showFilmStudio(filmStudio.studioUrl(), seq);
-  return { available: true };
+  contactWindow.webContents.on('will-navigate', (event, url) => {
+    if (url.startsWith('https:')) { event.preventDefault(); void shell.openExternal(url); }
+    else if (!url.startsWith('file:')) event.preventDefault();
+  });
+  void contactWindow.loadFile(join(here, 'contact.html'))
+    .catch(error => log.write(`Contact window load failed: ${error.message}\n`));
+  return contactWindow;
 }
-ipcMain.handle('desktop:film-show', async event => {
+ipcMain.handle('desktop:contact', event => {
   if (!trusted(event)) throw new Error('Untrusted sender');
-  return requestFilmStudio();
-});
-ipcMain.on('desktop:film-hide', event => {
-  log.write(`Film bar back via IPC (trusted sender: ${event.sender === filmBarView?.webContents})\n`);
-  if (event.sender === filmBarView?.webContents) hideFilmStudio();
-});
-let filmReturning = false;
-function returnFilmFromBar() {
-  // 连点回传 must not race two return requests over the same file (the
-  // second overwrites the first's token and one import is rejected).
-  if (filmReturning) return;
-  filmReturning = true;
-  void (async () => {
-    let returned = false;
-    try {
-      filmBarView?.webContents.send('desktop:film-bar-state', { note: 'returning' });
-      // The project on screen wins: it may have been created/opened
-      // inside 成片工坊 and never sent from the director timeline, in
-      // which case filmProjectPath is stale or null and the old code
-      // silently did nothing.
-      const current = await filmStudio.currentProject(filmView?.webContents.getURL())
-        .catch(() => null);
-      const projectPath = current?.path ?? filmProjectPath;
-      if (!projectPath) {
-        filmBarView?.webContents.send('desktop:film-bar-state', { note: 'openFirst' });
-        return;
-      }
-      filmProjectPath = projectPath;
-      const link = await prepareFilmReturn(projectPath, {
-        exportsDir: filmStudio.exportsDir, projectName: current?.name ?? null,
-      }).catch(error => {
-        log.write(`Film return preparation failed: ${error.message}\n`);
-        return null;
-      });
-      if (!link) {
-        filmBarView?.webContents.send('desktop:film-bar-state', { note: 'noFilm' });
-        return;
-      }
-      returned = true;
-      hideFilmStudio();
-      queueReturnedFilm(link);
-    } finally {
-      filmReturning = false;
-      // Clear only the "returning" note; a no-film/open-first note must
-      // stay on the bar for the user to read.
-      if (returned) filmBarView?.webContents.send('desktop:film-bar-state', { note: null });
-    }
-  })();
-}
-ipcMain.on('desktop:film-return', event => {
-  if (event.sender === filmBarView?.webContents) returnFilmFromBar();
+  openContactWindow();
+  return true;
 });
 ipcMain.on('desktop:film-returned-unready', event => {
   if (!trusted(event)) { log.write('Film return unready rejected (untrusted sender)\n'); return; }
@@ -400,179 +319,6 @@ ipcMain.on('desktop:film-returned-ready', event => {
     current.webContents.send('desktop:film-returned', payload);
   }
 });
-
-
-function filmBarUrl() {
-  const zh = locale === 'zh-CN';
-  const label = zh
-    ? { back: '← 导演画布', title: '成片工坊', ret: '回传成片到导演台', none: '还没有渲染好的成片，先在成片工坊导出', starting: '正在启动成片工坊…', openFirst: '先打开一个项目，再回传成片', returning: '正在回传成片…', unavailable: '内置成片工坊运行时未安装' }
-    : { back: '← Director canvas', title: 'Film studio', ret: 'Return film to director', none: 'No rendered film yet; export in the film studio first', starting: 'Starting film studio…', openFirst: 'Open a project first, then return its film', returning: 'Returning film…', unavailable: 'The built-in film studio runtime is not installed' };
-  // Reserve room for the native caption buttons so 回传 is not covered.
-  if (process.platform === 'win32') label.captionPad = '150';
-  const url = pathToFileURL(join(here, 'film-bar.html'));
-  url.search = new URLSearchParams(label).toString();
-  return url.toString();
-}
-
-// The bar must NOT sit in the top caption strip: on Windows the hidden
-// title bar + overlay owns that non-client area and swallows clicks meant
-// for the child view (back/return looked dead on the real machine while
-// every synthetic test passed). Offset the bar below the caption height;
-// the strip above keeps showing the director topbar.
-const FILM_BAR_TOP = process.platform === 'win32' ? captionHeight
-  : process.platform === 'darwin' ? 40 : 0;
-function layoutFilmViews() {
-  const current = liveWindow();
-  if (!current || !filmView) return;
-  const { width, height } = current.getContentBounds();
-  filmBarView?.setBounds({ x: 0, y: FILM_BAR_TOP, width, height: FILM_BAR_HEIGHT });
-  const filmTop = FILM_BAR_TOP + FILM_BAR_HEIGHT;
-  filmView.setBounds({ x: 0, y: filmTop, width, height: Math.max(0, height - filmTop) });
-}
-
-let filmBarLoaded = false;
-let filmShowSeq = 0;
-// Set when the studio page failed to load or its renderer died: the next
-// switch must reload it even though the address is unchanged, or the
-// user is stuck on a blank view that no amount of switching fixes.
-let filmViewBroken = false;
-const escapeBypass = new WeakSet();
-function ensureFilmViews() {
-  const current = liveWindow();
-  if (!current) throw new Error('Main window is not ready');
-  if (!filmView) {
-    const filmSession = session.fromPartition('persist:film-studio');
-    filmView = new WebContentsView({ webPreferences: {
-      session: filmSession, nodeIntegration: false, contextIsolation: true,
-      sandbox: true, webSecurity: true } });
-    filmView.webContents.setWindowOpenHandler(({ url: target }) => {
-      if (target.startsWith('https:')) void shell.openExternal(target);
-      return { action: 'deny' };
-    });
-    filmView.webContents.on('will-navigate', (event, target) => {
-      if (!/^http:\/\/127\.0\.0\.1:\d+(\/|$)/.test(target)) event.preventDefault();
-    });
-    filmView.webContents.on('did-finish-load', () => { filmViewBroken = false; });
-    filmView.webContents.on('did-fail-load', (_event, errorCode, _desc, _url, isMainFrame) => {
-      // -3 is ERR_ABORTED: a load replaced by a newer switch, not a failure.
-      if (isMainFrame && errorCode !== -3) filmViewBroken = true;
-    });
-    filmView.webContents.on('render-process-gone', (_event, { reason }) => {
-      filmViewBroken = true;
-      log.write(`Film studio renderer exited: ${reason}\n`);
-    });
-    filmBarView = new WebContentsView({ webPreferences: {
-      preload: join(here, 'film-bar-preload.cjs'), nodeIntegration: false,
-      contextIsolation: true, sandbox: true } });
-    filmBarView.webContents.on('console-message', (_event, _level, message) =>
-      log.write(`Film bar: ${message}\n`));
-    filmBarView.webContents.on('preload-error', (_event, preloadPath, error) =>
-      log.write(`Film bar preload failed (${preloadPath}): ${error.message}\n`));
-    filmBarView.webContents.on('render-process-gone', (_event, { reason }) => {
-      // Without this the bar stays dead (back/return unclickable) for the
-      // rest of the run: filmBarLoaded would never reload it.
-      filmBarLoaded = false;
-      log.write(`Film bar renderer exited: ${reason}\n`);
-      if (liveWindow()?.contentView.children.includes(filmBarView)) {
-        filmBarLoaded = true;
-        void filmBarView.webContents.loadURL(filmBarUrl())
-          .catch(error => { filmBarLoaded = false; log.write(`Film bar reload failed: ${error.message}\n`); });
-      }
-    });
-    filmBarView.webContents.on('will-navigate', (event, target) => {
-      if (target.startsWith('xingebar://back')) { event.preventDefault(); log.write('Film bar back via navigation fallback\n'); hideFilmStudio(); }
-      else if (target.startsWith('xingebar://return')) {
-        event.preventDefault();
-        returnFilmFromBar();
-      }
-    });
-    const escapeBack = (event, input) => {
-      if (input.type !== 'keyDown' || input.key !== 'Escape'
-        || !filmView || !liveWindow()?.contentView.children.includes(filmView)) return;
-      const sender = event.sender;
-      if (escapeBypass.has(sender)) { escapeBypass.delete(sender); return; }
-      event.preventDefault();
-      // Escape belongs to the editor first when a dialog/menu is open, a
-      // text field has focus, or a preview is fullscreen: swallowing it
-      // to switch views made those impossible to dismiss with Escape.
-      // Ask the page, and hand the key back when it is the page's.
-      void sender.executeJavaScript(`(() => {
-        const el = document.activeElement;
-        if (document.fullscreenElement) return true;
-        if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return true;
-        return [...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"], [role="listbox"]')]
-          .some(node => node.getClientRects().length > 0);
-      })()`).then(pageOwnsEscape => {
-        if (pageOwnsEscape && !sender.isDestroyed()) {
-          escapeBypass.add(sender);
-          sender.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
-          sender.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
-        } else {
-          log.write('Film studio hidden via Escape\n');
-          hideFilmStudio();
-        }
-      }).catch(() => { log.write('Film studio hidden via Escape\n'); hideFilmStudio(); });
-    };
-    filmView.webContents.on('before-input-event', escapeBack);
-    filmBarView.webContents.on('before-input-event', escapeBack);
-    liveWindow()?.webContents.on('before-input-event', escapeBack);
-  }
-  // Attach BEFORE any page load: awaiting loadURL first meant a slow
-  // sidecar/page left the switch looking dead (卡死) with no feedback,
-  // and a load that never finishes hung the switch forever.
-  const children = current.contentView.children;
-  if (!children.includes(filmView) || !children.includes(filmBarView)) {
-    // Re-attach in order (bar on top) whichever of the two is missing;
-    // checking only the film view left a missing bar missing forever.
-    if (children.includes(filmBarView)) current.contentView.removeChildView(filmBarView);
-    if (!children.includes(filmView)) current.contentView.addChildView(filmView);
-    current.contentView.addChildView(filmBarView);
-  }
-  layoutFilmViews();
-  current.show();
-  current.focus();
-  if (!filmBarLoaded) {
-    filmBarLoaded = true;
-    void filmBarView.webContents.loadURL(filmBarUrl())
-      .catch(error => { filmBarLoaded = false; log.write(`Film bar load failed: ${error.message}\n`); });
-  }
-  return current;
-}
-
-async function showFilmStudio(url, seq = ++filmShowSeq) {
-  ensureFilmViews();
-  filmBarView?.webContents.send('desktop:film-bar-state', { note: 'starting' });
-  if (url && (filmView.webContents.getURL() !== url || filmViewBroken)) {
-    filmViewBroken = false;
-    // Never let a hung page load hang the switch: race a timeout, the
-    // view is already attached and keeps loading in place.
-    await Promise.race([
-      filmView.webContents.loadURL(url).catch(error =>
-        log.write(`Film studio load failed: ${error.message}\n`)),
-      new Promise(resolve => setTimeout(resolve, 15_000)),
-    ]);
-  }
-  if (seq !== filmShowSeq) return; // user already switched back
-  filmBarView?.webContents.send('desktop:film-bar-state', { note: null });
-  filmView.webContents.focus();
-}
-
-function hideFilmStudio() {
-  filmShowSeq += 1;
-  const current = liveWindow();
-  if (current && filmView
-    && (current.contentView.children.includes(filmView)
-      || current.contentView.children.includes(filmBarView))) {
-    log.write('Hiding film studio, back to director canvas\n');
-    if (current.contentView.children.includes(filmBarView)) {
-      current.contentView.removeChildView(filmBarView);
-    }
-    if (current.contentView.children.includes(filmView)) {
-      current.contentView.removeChildView(filmView);
-    }
-  }
-  current?.webContents.focus();
-}
 
 function migrationAction() {
   return { label: migrationMessages[locale].title, click: () => migration?.open(),
@@ -612,23 +358,8 @@ function commandAction() {
 
 function desktopActions() {
   return [
-    { label: text().directorCanvas, click: () => hideFilmStudio() },
-    { label: text().filmStudio, click: () => {
-      void requestFilmStudio()
-        .then(result => {
-          if (!result.available) {
-            void dialog.showMessageBox(liveWindow() ?? undefined, {
-              type: 'warning', title: text().filmStudio,
-              message: locale === 'zh-CN'
-                ? '内置成片工坊运行时未安装，请使用完整安装包'
-                : 'The built-in film studio runtime is not installed; use the full installer',
-              buttons: [text().close],
-            });
-          }
-        })
-        .catch(error => log.write(`Built-in film studio failed: ${error.message}\n`));
-    } },
-    checkUpdatesItem(),
+    { label: text().contact, click: () => openContactWindow() },
+
     migrationAction(),
     commandAction(),
     { label: text().data, enabled: !!workspace, click: () => shell.openPath(workspace) },
@@ -652,9 +383,7 @@ function menu() {
     { role: 'toggleDevTools', label: text().devtools },
   ];
   const quit = { label: text().quit, accelerator: 'CmdOrCtrl+Q', click: () => app.quit() };
-  const backShortcut = { label: text().directorCanvas, accelerator: 'CmdOrCtrl+Shift+B',
-    click: () => hideFilmStudio() };
-  const shortcuts = [...editing, ...view, backShortcut, quit].map(item => ({ ...item, visible: false, acceleratorWorksWhenHidden: true }));
+  const shortcuts = [...editing, ...view, quit].map(item => ({ ...item, visible: false, acceleratorWorksWhenHidden: true }));
   if (process.platform === 'win32') {
     Menu.setApplicationMenu(Menu.buildFromTemplate(shortcuts));
     return;
@@ -769,13 +498,8 @@ async function start() {
     webPreferences: { session: ownedSession, preload: join(here, 'preload.cjs'), nodeIntegration: false,
       contextIsolation: true, sandbox: true, webSecurity: true },
   });
-  window.on('resize', layoutFilmViews);
   window.on('closed', () => {
     projectSubscription?.abort();
-    filmView = undefined;
-    filmBarView = undefined;
-    filmBarLoaded = false;
-    filmViewBroken = false;
     window = undefined;
   });
   if (process.platform === 'win32') window.setMenuBarVisibility(false);
@@ -848,8 +572,8 @@ async function start() {
       // Portable first run has a fresh data/ folder: no seeded model config
       // or media fixtures, so the full onboarding smoke cannot complete.
       // Basic mode verifies what the single-file form must prove on its own:
-      // Host ready, workbench interactive, built-in film runtime present,
-      // and userData beside the exe. The unpacked build runs the full smoke.
+      // Host ready, workbench interactive, no built-in film runtime, and
+      // userData beside the exe. The unpacked build runs the full smoke.
       const basic = process.env.OPENDIRECTOR_DESKTOP_SMOKE_BASIC === '1';
       const result = basic ? await smokeBasic() : await (async () => {
         const { smokeWindow } = await import('../scripts/smoke-window.mjs');
@@ -857,11 +581,11 @@ async function start() {
       })();
       if (app.isPackaged) {
         // smokeWindow ends by closing (hiding) the window to prove the
-        // Host survives; the film switch clicks must land on a visible
-        // window like a real user's, not a hidden one.
+        // Host survives; the standalone checks click like a real user, so
+        // they need a visible window.
         window.show();
         window.focus();
-        Object.assign(result, await smokeFilmStudio(basic));
+        Object.assign(result, await smokeStandalone(basic));
       }
       for (const event of ['activate', 'second-instance']) {
         window.hide();
@@ -899,13 +623,13 @@ function applyBackdrop() {
   }
 }
 
-// Packaged film-studio smoke: one sidecar session proving, in order, the
-// real-mouse switch roundtrip (topbar 成片工坊 button in, film-bar back
-// button out), a film project actually opening, a timeline-export package
-// landing and opening, optionally a real render to MP4 (gated: first run
-// may download the renderer's headless Chromium), and the rendered film
-// returning into the director project as an imported asset.
-async function smokeFilmStudio(basic) {
+// Packaged standalone smoke: the split form must prove, in order, that
+// there is no 成片工坊 switch and no bundled film runtime/sidecar, the
+// update source is 心哥's own repository, the contact window shows the
+// WeChat QR and 心哥 entries, a timeline-export package lands readable
+// for the separate 心哥成片台, and a rendered film returned through
+// xingedirector:// imports into the open director project.
+async function smokeStandalone(basic) {
   const receipt = {};
   const mouseClick = (webContents, point) => {
     webContents.sendInputEvent({ type: 'mouseMove', ...point });
@@ -915,9 +639,6 @@ async function smokeFilmStudio(basic) {
   const until = async (check, message, timeoutMs = 15_000) => {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
-      // check may be synchronous (view attached? URL matches?): calling
-      // .catch on its boolean/undefined result threw TypeError and killed
-      // the whole smoke at the first sync check.
       let value = null;
       try { value = await check(); } catch { /* not yet */ }
       if (value) return value;
@@ -925,135 +646,126 @@ async function smokeFilmStudio(basic) {
       await new Promise(resolve => setTimeout(resolve, 200));
     }
   };
-  try {
-    const childCount = window.contentView.children.length;
-    for (let round = 0; round < 2; round += 1) {
-      if (basic) {
-        // Basic mode sits on the welcome screen: no topbar switch exists
-        // yet, so show the studio directly. The back click below is
-        // still real mouse input at the bar button's actual rect.
-        const ready = await filmStudio.ensureStarted();
-        if (!ready.available || !ready.running) {
-          throw new Error(`Built-in film studio did not start: ${JSON.stringify(filmRuntimeDiagnosis(filmRuntimeDir))}`);
-        }
-        await showFilmStudio(filmStudio.studioUrl());
-        receipt.filmSwitchForward = 'direct-basic';
-      } else {
-        // Real mouse on the topbar switch (not showFilmStudio() called
-        // directly, not DOM click): the first click also starts the
-        // sidecar through the same IPC the user triggers.
-        const point = await until(() => window.webContents.executeJavaScript(`(() => {
-          const group = document.querySelector(
-            '.cw-topbar [role="group"][aria-label="成片工坊"], .cw-topbar [role="group"][aria-label="Film studio"]');
-          const button = group?.querySelector('button[aria-pressed="false"]');
-          if (!button || button.disabled) return null;
-          const r = button.getBoundingClientRect();
-          const p = { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
-          return button.contains(document.elementFromPoint(p.x, p.y)) ? p : null;
-        })()`), 'Film studio switch button is not reachable by mouse', 30_000);
-        mouseClick(window.webContents, point);
-        receipt.filmSwitchForward = 'mouse';
-      }
-      await until(() => filmView && window.contentView.children.includes(filmView),
-        `Film view not attached after switch (round ${round})`, 30_000);
-      const ready = await filmStudio.ensureStarted();
-      if (!ready.available || !ready.running || !ready.origin) {
-        throw new Error(`Built-in film studio did not start: ${JSON.stringify(filmRuntimeDiagnosis(filmRuntimeDir))}`);
-      }
-      await until(() => filmView.webContents.getURL().startsWith(ready.origin),
-        `Film view did not load the studio origin (round ${round}): ${filmView?.webContents.getURL() ?? 'no film view'}`);
-      // Real mouse input at the back button's actual rect (not DOM
-      // click, not Escape fallback: Escape masked a dead back button in
-      // CI while the real machine could not switch back at all).
-      const rect = await until(() => filmBarView.webContents.executeJavaScript(
-        `(() => { const el = document.getElementById('back');
-           if (!el) return null;
-           const r = el.getBoundingClientRect();
-           return r.width ? { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } : null; })()`),
-        'Film bar back button did not appear');
-      mouseClick(filmBarView.webContents, rect);
-      await until(() => !window.contentView.children.includes(filmView),
-        `Back button did not switch back (round ${round})`, 10_000);
+  // No bundled film runtime in the package, ever: the standalone form
+  // must not silently grow the sidecar back.
+  const filmRuntime = join(process.resourcesPath, 'film');
+  if (existsSync(filmRuntime)) {
+    throw new Error(`Bundled film runtime present in standalone package: ${filmRuntime}`);
+  }
+  receipt.noFilmRuntime = true;
+  if (!releasesUrl.startsWith('https://github.com/WuXin1990/OpenDirector/')) {
+    throw new Error(`Update source is not 心哥's repository: ${releasesUrl}`);
+  }
+  receipt.updateSource = releasesUrl;
+  // No switch in the UI and no showFilmStudio on the bridge.
+  const bridgeState = await window.webContents.executeJavaScript(`(() => ({
+    showFilmStudio: typeof window.opendirectorDesktop?.showFilmStudio,
+    showContact: typeof window.opendirectorDesktop?.showContact,
+    openInXinGeFilm: typeof window.opendirectorDesktop?.openInXinGeFilm,
+    switchGroup: !!document.querySelector(
+      '[role="group"][aria-label="成片工坊"], [role="group"][aria-label="Film studio"]'),
+  }))()`);
+  if (bridgeState.showFilmStudio !== 'undefined' || bridgeState.switchGroup) {
+    throw new Error(`Film studio switch still present: ${JSON.stringify(bridgeState)}`);
+  }
+  if (bridgeState.showContact !== 'function' || bridgeState.openInXinGeFilm !== 'function') {
+    throw new Error(`Contact / send-to-film bridge missing: ${JSON.stringify(bridgeState)}`);
+  }
+  receipt.standaloneNoFilmSwitch = true;
+  // Contact window: real mouse on the topbar button when a project is
+  // open (full smoke), direct open on the welcome screen (basic). The
+  // QR image must actually decode and the 心哥 entries must be present.
+  if (!basic) {
+    const point = await until(() => window.webContents.executeJavaScript(`(() => {
+      const button = document.querySelector('.cw-topbar button[data-xinge-contact]');
+      if (!button || button.disabled) return null;
+      const r = button.getBoundingClientRect();
+      const pt = { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+      return button.contains(document.elementFromPoint(pt.x, pt.y)) ? pt : null;
+    })()`), 'Contact button is not reachable by mouse', 30_000);
+    mouseClick(window.webContents, point);
+    receipt.contactClick = 'mouse';
+  } else {
+    openContactWindow();
+    receipt.contactClick = 'direct-basic';
+  }
+  await until(() => contactWindow && !contactWindow.isDestroyed()
+    && contactWindow.webContents.getURL().endsWith('contact.html'),
+    'Contact window did not open');
+  const contactState = await until(async () => {
+    const state = await contactWindow.webContents.executeJavaScript(`(() => {
+      const img = document.querySelector('img[data-wechat-qr]');
+      return {
+        qrLoaded: !!img && img.complete && img.naturalWidth > 0,
+        qrWidth: img?.naturalWidth ?? 0,
+        text: document.body.innerText,
+        links: [...document.querySelectorAll('a')].map(a => a.href),
+      };
+    })()`);
+    return state.qrLoaded ? state : null;
+  }, 'WeChat QR did not load in contact window');
+  for (const needle of ['心哥｜一个人做AI漫剧', 'xingeapi.traesite.cn', 'WuXin1990']) {
+    if (!contactState.text.includes(needle)) {
+      throw new Error(`Contact window missing ${needle}: ${contactState.text.slice(0, 300)}`);
     }
-    if (window.contentView.children.length !== childCount) {
-      throw new Error('View count grew across switch roundtrips');
+  }
+  if (!contactState.links.includes('https://xingeapi.traesite.cn/')
+      || !contactState.links.includes('https://github.com/WuXin1990')) {
+    throw new Error(`Contact links wrong: ${JSON.stringify(contactState.links)}`);
+  }
+  receipt.contactWindow = { qrWidth: contactState.qrWidth };
+  contactWindow.close();
+  // Seed a 1s clip with the bundled ffmpeg: the timeline package's asset
+  // and (as the rendered film) the return import's source.
+  const smokeDir = join(userData, 'smoke-standalone');
+  mkdirSync(join(smokeDir, 'assets'), { recursive: true });
+  const clip = join(smokeDir, 'assets', 'clip.mp4');
+  const ffmpeg = join(runtime, 'bin', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+  const encode = codec => execFileSync(ffmpeg, ['-nostdin', '-v', 'error', '-y',
+    '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=30:duration=1',
+    '-c:v', codec, '-pix_fmt', 'yuv420p', clip], { timeout: 30_000 });
+  try { encode('libx264'); } catch { encode('mpeg4'); }
+  receipt.ffmpegSample = true;
+  const clipBytes = readFileSync(clip);
+  // Timeline package landing: the package shape the timeline exporter
+  // produces, landed through landFilmProject exactly as 送到成片台精修
+  // does before waking 心哥成片台. Readable means film.html carries no
+  // placing props the film app rejects and every manifest asset hash
+  // matches the landed bytes.
+  const landed = await landFilmProject(
+    { title: 'smoke-timeline', zip: buildSmokeFilmPackage(clipBytes) },
+    { baseDir: join(userData, 'film-projects') });
+  const filmHtml = readFileSync(join(landed.path, 'film.html'), 'utf8');
+  if (/position\s*:\s*absolute/.test(filmHtml)) {
+    throw new Error('Landed film.html carries position:absolute the film app rejects');
+  }
+  const manifest = JSON.parse(readFileSync(join(landed.path, 'xinge-project.json'), 'utf8'));
+  if (manifest.format !== 'xinge-bridge' || !Array.isArray(manifest.assets) || !manifest.assets.length) {
+    throw new Error(`Landed manifest invalid: ${JSON.stringify(manifest).slice(0, 200)}`);
+  }
+  for (const asset of manifest.assets) {
+    const landedHash = await sha256File(join(landed.path, ...asset.path.split('/')));
+    if (landedHash !== asset.sha256) {
+      throw new Error(`Landed asset hash mismatch: ${asset.path}`);
     }
-    receipt.filmSwitchBack = true;
-    receipt.filmStudio = true;
-    await filmStudio.verifyProjectOpen();
-    receipt.filmProjectOpen = true;
-
-    // Seed a 1s clip with the bundled ffmpeg: it is the timeline
-    // package's asset, the render's source, and (unrendered) the film
-    // returned below, so each step consumes the previous step's output.
-    const smokeDir = filmStudio.smokeProjectDir();
-    mkdirSync(join(smokeDir, 'assets'), { recursive: true });
-    const clip = join(smokeDir, 'assets', 'clip.mp4');
-    const ffmpeg = join(runtime, 'bin', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
-    const encode = codec => execFileSync(ffmpeg, ['-nostdin', '-v', 'error', '-y',
-      '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=30:duration=1',
-      '-c:v', codec, '-pix_fmt', 'yuv420p', clip], { timeout: 30_000 });
-    try { encode('libx264'); } catch { encode('mpeg4'); }
-    receipt.ffmpegSample = true;
-    const clipBytes = readFileSync(clip);
-
-    // Timeline export landing: the package shape the timeline exporter
-    // produces, landed through landFilmProject and opened in Studio.
-    const landed = await landFilmProject(
-      { title: 'smoke-timeline', zip: buildSmokeFilmPackage(clipBytes) },
-      { baseDir: join(userData, 'film-projects') });
-    filmProjectPath = landed.path;
-    // Readable, not just opened: /api/open answers an id even when
-    // Studio judges the film unreadable, which is how a package whose
-    // clip style carried position:absolute passed this step and only
-    // failed later, at return import.
-    await filmStudio.verifyProjectReadable(landed.path);
-    receipt.timelineFilmLanding = true;
-
-    let filmFile = null;
-    if (!basic && process.env.OPENDIRECTOR_DESKTOP_SMOKE_RENDER === '1') {
-      const rendered = await filmStudio.renderSampleFilm();
-      filmFile = rendered.file;
-      receipt.filmRender = { relative: rendered.relative, byteSize: rendered.byteSize };
-    }
-    if (!basic) {
-      // Return import: prepareFilmReturn + the xingedirector:// receiver
-      // + renderer import into the current project, proven by the film's
-      // fingerprint appearing among the project's assets.
-      if (!filmFile) {
-        mkdirSync(join(smokeDir, 'exports'), { recursive: true });
-        filmFile = join(smokeDir, 'exports', 'smoke-return.mp4');
-        writeFileSync(filmFile, clipBytes);
-      }
-      // Return from the landed timeline project itself (the render
-      // sample lives in the smoke project; copy its film over), so
-      // send → readable in Studio → return → import is one chain on
-      // one project, as the user's 送到成片台精修 → 回传 is.
-      mkdirSync(join(landed.path, 'exports'), { recursive: true });
-      const returnFile = join(landed.path, 'exports', 'smoke-return.mp4');
-      writeFileSync(returnFile, readFileSync(filmFile));
-      const fingerprint = 'sha256:' + await sha256File(returnFile);
-      const link = await prepareFilmReturn(landed.path);
-      if (!link) throw new Error('No rendered film to return from the landed timeline project');
-      // The return imports into the open project: the renderer only
-      // registers its film-returned listener inside the canvas, so
-      // returning from the home screen queues forever (run24). Walk
-      // the user's real path — open a project first (real mouse on
-      // the home project card when on home), wait for the canvas
-      // listener and a ready document, then return.
-      //
-      // Run25 sat here for the full timeout: the old code clicked the
-      // first element matching a combined selector exactly once —
-      // which can be a disabled card (home busy / canvas switching),
-      // the already-current sidebar project (a no-op reopen that
-      // never re-registers a mount-only listener), or a card whose
-      // click was swallowed — then waited blind. Now: only enabled,
-      // visible, non-current targets are clicked, a click that does
-      // not transition is retried like a user would (every 5s, final
-      // assertions unchanged), readiness means topbar + react-flow +
-      // workspace aria-busy=false (ready && !switching; the old
-      // save-status presence proved neither), and a timeout reports
-      // the page state and last click target instead of a bare line.
+  }
+  const openRequest = JSON.parse(
+    readFileSync(join(landed.path, 'exchange', 'open-request.json'), 'utf8'));
+  if (openRequest.format !== 'xinge-bridge-open' || openRequest.token !== landed.token) {
+    throw new Error('Open request token does not match the launch link token');
+  }
+  receipt.timelineFilmLanding = true;
+  if (!basic) {
+    // Return import: prepareFilmReturn writes the same exchange request
+    // 心哥成片台 writes; the xingedirector:// receiver validates token,
+    // path, size, hash and expiry, then the renderer imports it into
+    // the open project, proven by the film fingerprint in its assets.
+    mkdirSync(join(landed.path, 'exports'), { recursive: true });
+    const returnFile = join(landed.path, 'exports', 'smoke-return.mp4');
+    writeFileSync(returnFile, clipBytes);
+    const fingerprint = 'sha256:' + await sha256File(returnFile);
+    const link = await prepareFilmReturn(landed.path);
+    if (!link) throw new Error('No rendered film to return from the landed timeline project');
       const canvasProbe = () => window.webContents.executeJavaScript(`(() => {
         const workspace = document.querySelector('.cw-workspace');
         return {
@@ -1145,11 +857,9 @@ async function smokeFilmStudio(basic) {
           + ` assets=[${seenAssets.join(',')}] rendererText=${JSON.stringify(toast)}`);
       }
       receipt.filmReturnImport = true;
-    }
-    return receipt;
-  } finally {
-    await filmStudio.stop();
+
   }
+  return receipt;
 }
 
 async function smokeBasic() {
@@ -1166,9 +876,8 @@ async function smokeBasic() {
     if (Date.now() > deadline) throw new Error(`Basic smoke workbench not ready: ${JSON.stringify(health)}`);
     await new Promise(resolve => setTimeout(resolve, 250));
   }
-  // The 成片工坊 sidecar start/health/project-open proof runs right after
-  // this in smokeFilmStudio (basic mode included): checking only
-  // manifest.json let a broken runtime pass CI and fail on real machines.
+  // The standalone-form proof (no film switch/runtime, contact window,
+  // timeline package landing) runs right after this in smokeStandalone.
   if (portableDir && portableData && userData !== portableData) {
     throw new Error(`Portable userData is not beside the exe: ${userData}`);
   }
@@ -1214,7 +923,6 @@ app.on('before-quit', event => {
       quitting = true;
       migration?.destroy();
       destroyMainWindow();
-      await filmStudio.stop();
       await host?.stop();
       app.quit();
     } finally { quitPending = false; }

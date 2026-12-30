@@ -39,10 +39,6 @@
       {
         "from": "runtime",
         "to": "runtime"
-      },
-      {
-        "from": "film-runtime",
-        "to": "film"
       }
     ],
     "mac": {
@@ -80,8 +76,7 @@
     ],
     "portable": {
       "artifactName": "XinGeDirector-v${version}-win-${arch}-portable.${ext}"
-    },
-    "afterPack": "scripts/after-pack-film.mjs"
+    }
   },
   "allowScripts": {
     "electron@45.3.3": true,

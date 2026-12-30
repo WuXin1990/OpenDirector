@@ -108,10 +108,6 @@ async function smokeWindow(runtime, pythonBinary) {
    OPENDIRECTOR_DESKTOP_SMOKE_USER_PATH: '1',
   };
  }
- // The real film render is opt-in (first run may download the renderer's
- // headless Chromium) and runs once, on the first launch only, so the
- // other launches keep their tight budget.
- const renderSample = process.env.OPENDIRECTOR_DESKTOP_SMOKE_RENDER === '1';
  for (let attempt = 0; attempt < 3; attempt++) {
   const args = ['--smoke'];
   if (process.platform === 'win32' && attempt === 1) args.push('--lang=fr-FR');
@@ -124,12 +120,10 @@ async function smokeWindow(runtime, pythonBinary) {
       OPENDIRECTOR_DESKTOP_SMOKE_MEDIA_PROJECT: mediaProject ?? '',
       OPENDIRECTOR_DESKTOP_SMOKE_DELETE: attempt === 2 ? '1' : '',
       OPENDIRECTOR_DESKTOP_SMOKE_SIDEBAR: attempt === 0 ? 'open' : 'closed',
-      OPENDIRECTOR_DESKTOP_SMOKE_RENDER: renderSample && attempt === 0 ? '1' : '',
     },
     stdio: 'inherit',
   });
-  const timeout = setTimeout(() => child.kill('SIGKILL'),
-    renderSample && attempt === 0 ? 300_000 : 180_000);
+  const timeout = setTimeout(() => child.kill('SIGKILL'), 180_000);
   const result = await new Promise((resolve, reject) => {
     child.once('error', reject);
     child.once('close', resolve);
@@ -153,17 +147,15 @@ async function smokeWindow(runtime, pythonBinary) {
   if (attempt === 2 && (!receipt.projectCreateMouse || !receipt.projectDeletion)) {
     throw new Error(`Real-mouse project create / deletion not verified: ${JSON.stringify(receipt)}`);
   }
-  // Film-studio evidence must be in every launch's receipt: a green exit
-  // code alone once hid a sidecar that never started.
-  for (const key of ['filmStudio', 'filmSwitchBack', 'filmProjectOpen',
-    'ffmpegSample', 'timelineFilmLanding', 'filmReturnImport']) {
-    if (!receipt[key]) throw new Error(`Film smoke evidence missing ${key}: ${JSON.stringify(receipt)}`);
+  // Standalone evidence must be in every launch's receipt: no film
+  // switch/runtime, contact window, timeline package landing and the
+  // return import, all proven in the packaged app itself.
+  for (const key of ['standaloneNoFilmSwitch', 'noFilmRuntime', 'contactWindow',
+    'updateSource', 'ffmpegSample', 'timelineFilmLanding', 'filmReturnImport']) {
+    if (!receipt[key]) throw new Error(`Standalone smoke evidence missing ${key}: ${JSON.stringify(receipt)}`);
   }
-  if (receipt.filmSwitchForward !== 'mouse') {
-    throw new Error(`Film switch forward was not a real mouse click: ${receipt.filmSwitchForward}`);
-  }
-  if (renderSample && attempt === 0 && !receipt.filmRender?.byteSize) {
-    throw new Error(`Film render sample not verified: ${JSON.stringify(receipt)}`);
+  if (receipt.contactClick !== 'mouse') {
+    throw new Error(`Contact window was not opened by a real mouse click: ${receipt.contactClick}`);
   }
   mediaProject = receipt.mediaDrop;
   if (video) {
@@ -177,5 +169,5 @@ async function smokeWindow(runtime, pythonBinary) {
   if (previous && JSON.stringify(previous) !== JSON.stringify(current)) throw new Error('Reopening changed the project identities');
   previous = current;
  }
-  process.stdout.write('Packaged first run, canvas drag, media drag-and-drop, model settings save, video fullscreen, film switch roundtrip, film project open, timeline package landing, film return import, authenticated API, isolation, both locales, hidden-window Host, reopen and sidebar preferences: passed\n');
+  process.stdout.write('Packaged first run, canvas drag, media drag-and-drop, model settings save, video fullscreen, standalone form (no film switch/runtime), contact window, timeline package landing, film return import, authenticated API, isolation, both locales, hidden-window Host, reopen and sidebar preferences: passed\n');
 }
