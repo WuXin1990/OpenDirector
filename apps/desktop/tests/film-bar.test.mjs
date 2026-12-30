@@ -26,3 +26,16 @@ test('film bar shows return notes and disables return while returning', () => {
   }
   assert.match(html, /getElementById\('ret'\)\.disabled = note === 'returning'/);
 });
+
+// Regression (run 22): smokeFilmStudio's until() called check().catch(),
+// but the view-attached/URL/back checks are synchronous and return
+// boolean/undefined, so the first sync check threw TypeError and killed
+// the smoke. until must await inside try/catch, and the return-import
+// fetch must join host.url (no trailing slash) with /api/...
+test('smoke until tolerates synchronous checks and host.url joins with a slash', () => {
+  const main = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'main.mjs'), 'utf8');
+  assert.doesNotMatch(main, /await check\(\)\.catch/);
+  assert.match(main, /try \{ value = await check\(\); \} catch/);
+  assert.doesNotMatch(main, /\$\{host\.url\}api\//);
+  assert.match(main, /\$\{host\.url\}\/api\/creation\/projects/);
+});

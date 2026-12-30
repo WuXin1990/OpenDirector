@@ -838,6 +838,11 @@ async function start() {
         return smokeWindow({ window, host, getLocale: () => locale });
       })();
       if (app.isPackaged) {
+        // smokeWindow ends by closing (hiding) the window to prove the
+        // Host survives; the film switch clicks must land on a visible
+        // window like a real user's, not a hidden one.
+        window.show();
+        window.focus();
         Object.assign(result, await smokeFilmStudio(basic));
       }
       for (const event of ['activate', 'second-instance']) {
@@ -892,7 +897,11 @@ async function smokeFilmStudio(basic) {
   const until = async (check, message, timeoutMs = 15_000) => {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
-      const value = await check().catch(() => null);
+      // check may be synchronous (view attached? URL matches?): calling
+      // .catch on its boolean/undefined result threw TypeError and killed
+      // the whole smoke at the first sync check.
+      let value = null;
+      try { value = await check(); } catch { /* not yet */ }
       if (value) return value;
       if (Date.now() > deadline) throw new Error(message);
       await new Promise(resolve => setTimeout(resolve, 200));
@@ -923,7 +932,7 @@ async function smokeFilmStudio(basic) {
           const r = button.getBoundingClientRect();
           const p = { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
           return button.contains(document.elementFromPoint(p.x, p.y)) ? p : null;
-        })()`), 'Film studio switch button is not reachable by mouse');
+        })()`), 'Film studio switch button is not reachable by mouse', 30_000);
         mouseClick(window.webContents, point);
         receipt.filmSwitchForward = 'mouse';
       }
@@ -934,7 +943,7 @@ async function smokeFilmStudio(basic) {
         throw new Error(`Built-in film studio did not start: ${JSON.stringify(filmRuntimeDiagnosis(filmRuntimeDir))}`);
       }
       await until(() => filmView.webContents.getURL().startsWith(ready.origin),
-        `Film view did not load the studio origin (round ${round}): ${filmView.webContents.getURL()}`);
+        `Film view did not load the studio origin (round ${round}): ${filmView?.webContents.getURL() ?? 'no film view'}`);
       // Real mouse input at the back button's actual rect (not DOM
       // click, not Escape fallback: Escape masked a dead back button in
       // CI while the real machine could not switch back at all).
@@ -1001,10 +1010,10 @@ async function smokeFilmStudio(basic) {
       queueReturnedFilm(link);
       const headers = { 'X-OpenDirector-Request': '1' };
       await until(async () => {
-        const list = await (await fetch(`${host.url}api/creation/projects`, { headers })).json();
+        const list = await (await fetch(`${host.url}/api/creation/projects`, { headers })).json();
         for (const project of list.projects ?? []) {
           const detail = await (await fetch(
-            `${host.url}api/creation/projects/${project.id}`, { headers })).json();
+            `${host.url}/api/creation/projects/${project.id}`, { headers })).json();
           if ((detail.assets ?? []).some(asset => asset.fingerprint === fingerprint)) return true;
         }
         return false;

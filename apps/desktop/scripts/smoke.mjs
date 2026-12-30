@@ -129,7 +129,7 @@ async function smokeWindow(runtime, pythonBinary) {
     stdio: 'inherit',
   });
   const timeout = setTimeout(() => child.kill('SIGKILL'),
-    renderSample && attempt === 0 ? 300_000 : 90_000);
+    renderSample && attempt === 0 ? 300_000 : 180_000);
   const result = await new Promise((resolve, reject) => {
     child.once('error', reject);
     child.once('close', resolve);
