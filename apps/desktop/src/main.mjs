@@ -286,12 +286,16 @@ ipcMain.handle('desktop:open-xingefilm', async (event, request) => {
 });
 ipcMain.handle('desktop:film-show', async event => {
   if (!trusted(event)) throw new Error('Untrusted sender');
+  // Attach the bar/view immediately so the click visibly lands while the
+  // sidecar starts (first start can take seconds); back works throughout.
+  try { ensureFilmViews(); filmBarView?.webContents.send('desktop:film-bar-state', { starting: true }); } catch {}
   const ready = await filmStudio.ensureStarted().catch(error => {
     log.write(`Built-in film studio failed: ${error.message}\n`);
     return filmStudio.status();
   });
   if (!ready.available || !ready.running) {
     log.write(`Built-in film studio unavailable: ${JSON.stringify(filmRuntimeDiagnosis(filmRuntimeDir))}\n`);
+    hideFilmStudio();
     return { available: false };
   }
   await showFilmStudio(filmStudio.studioUrl());
@@ -330,8 +334,8 @@ ipcMain.on('desktop:film-returned-ready', event => {
 function filmBarUrl() {
   const zh = locale === 'zh-CN';
   const label = zh
-    ? { back: '← 导演画布', title: '成片工坊', ret: '回传成片到导演台', none: '还没有渲染好的成片，先在成片工坊导出' }
-    : { back: '← Director canvas', title: 'Film studio', ret: 'Return film to director', none: 'No rendered film yet; export in the film studio first' };
+    ? { back: '← 导演画布', title: '成片工坊', ret: '回传成片到导演台', none: '还没有渲染好的成片，先在成片工坊导出', starting: '正在启动成片工坊…' }
+    : { back: '← Director canvas', title: 'Film studio', ret: 'Return film to director', none: 'No rendered film yet; export in the film studio first', starting: 'Starting film studio…' };
   // Reserve room for the native caption buttons so 回传 is not covered.
   if (process.platform === 'win32') label.captionPad = '150';
   const url = pathToFileURL(join(here, 'film-bar.html'));
@@ -355,7 +359,9 @@ function layoutFilmViews() {
   filmView.setBounds({ x: 0, y: filmTop, width, height: Math.max(0, height - filmTop) });
 }
 
-async function showFilmStudio(url) {
+let filmBarLoaded = false;
+let filmShowSeq = 0;
+function ensureFilmViews() {
   const current = liveWindow();
   if (!current) throw new Error('Main window is not ready');
   if (!filmView) {
@@ -368,7 +374,6 @@ async function showFilmStudio(url) {
       return { action: 'deny' };
     });
     filmView.webContents.on('will-navigate', (event, target) => {
-      // The embedded editor stays on the sidecar's loopback origin.
       if (!/^http:\/\/127\.0\.0\.1:\d+(\/|$)/.test(target)) event.preventDefault();
     });
     filmBarView = new WebContentsView({ webPreferences: {
@@ -378,9 +383,6 @@ async function showFilmStudio(url) {
       log.write(`Film bar: ${message}\n`));
     filmBarView.webContents.on('preload-error', (_event, preloadPath, error) =>
       log.write(`Film bar preload failed (${preloadPath}): ${error.message}\n`));
-    // Navigation fallback: the bar buttons also navigate to xingebar://…
-    // so back/return work even if the preload bridge never runs (the
-    // real-machine failure mode twice now). Intercept, never actually load.
     filmBarView.webContents.on('will-navigate', (event, target) => {
       if (target.startsWith('xingebar://back')) { event.preventDefault(); log.write('Film bar back via navigation fallback\n'); hideFilmStudio(); }
       else if (target.startsWith('xingebar://return')) {
@@ -398,10 +400,9 @@ async function showFilmStudio(url) {
     filmBarView.webContents.on('before-input-event', escapeBack);
     liveWindow()?.webContents.on('before-input-event', escapeBack);
   }
-  if (url && filmView.webContents.getURL() !== url) await filmView.webContents.loadURL(url);
-  // Real file, not data:: preload bridges do not run on data: URLs, which
-  // left the back/return buttons dead on the real machine.
-  await filmBarView.webContents.loadURL(filmBarUrl());
+  // Attach BEFORE any page load: awaiting loadURL first meant a slow
+  // sidecar/page left the switch looking dead (卡死) with no feedback,
+  // and a load that never finishes hung the switch forever.
   if (!current.contentView.children.includes(filmView)) {
     current.contentView.addChildView(filmView);
     current.contentView.addChildView(filmBarView);
@@ -409,10 +410,34 @@ async function showFilmStudio(url) {
   layoutFilmViews();
   current.show();
   current.focus();
+  if (!filmBarLoaded) {
+    filmBarLoaded = true;
+    void filmBarView.webContents.loadURL(filmBarUrl())
+      .catch(error => { filmBarLoaded = false; log.write(`Film bar load failed: ${error.message}\n`); });
+  }
+  return current;
+}
+
+async function showFilmStudio(url) {
+  const seq = ++filmShowSeq;
+  ensureFilmViews();
+  filmBarView?.webContents.send('desktop:film-bar-state', { starting: true });
+  if (url && filmView.webContents.getURL() !== url) {
+    // Never let a hung page load hang the switch: race a timeout, the
+    // view is already attached and keeps loading in place.
+    await Promise.race([
+      filmView.webContents.loadURL(url).catch(error =>
+        log.write(`Film studio load failed: ${error.message}\n`)),
+      new Promise(resolve => setTimeout(resolve, 15_000)),
+    ]);
+  }
+  if (seq !== filmShowSeq) return; // user already switched back
+  filmBarView?.webContents.send('desktop:film-bar-state', { starting: false });
   filmView.webContents.focus();
 }
 
 function hideFilmStudio() {
+  filmShowSeq += 1;
   log.write('Hiding film studio, back to director canvas\n');
   const current = liveWindow();
   if (current && filmView && current.contentView.children.includes(filmView)) {
@@ -546,7 +571,7 @@ async function start() {
   // the legacy project-location preference with a separate OpenDirector
   // install. First run copies existing projects/settings over; the original
   // directory is left untouched.
-  importLegacyWorkspace({ workspace: join(userData, 'workspace'), legacy: legacyWorkspace(), log: m => log.write(m) });
+  await importLegacyWorkspace({ workspace: join(userData, 'workspace'), legacy: legacyWorkspace(), log: m => log.write(m) });
   const hostEnv = isolatedHostEnv(resolvedEnv, userData, m => log.write(m));
   hostEnv.OPENDIRECTOR_DESKTOP_USER_DATA = userData;
   host = new Host({ python: join(runtime, manifest.python), log,
@@ -610,6 +635,7 @@ async function start() {
     projectSubscription?.abort();
     filmView = undefined;
     filmBarView = undefined;
+    filmBarLoaded = false;
     window = undefined;
   });
   if (process.platform === 'win32') window.setMenuBarVisibility(false);
@@ -703,26 +729,30 @@ async function start() {
         // button with synthetic input, assert the film view is removed.
         const ready = await filmStudio.ensureStarted();
         if (!ready.available || !ready.running) throw new Error('Film studio unavailable for switch smoke');
-        await showFilmStudio(filmStudio.studioUrl());
-        if (!window.contentView.children.includes(filmView)) throw new Error('Film view not attached');
-        const bar = filmBarView.getBounds();
-        filmBarView.webContents.sendInputEvent({ type: 'mouseDown', x: 40, y: Math.floor(bar.height / 2), button: 'left', clickCount: 1 });
-        filmBarView.webContents.sendInputEvent({ type: 'mouseUp', x: 40, y: Math.floor(bar.height / 2), button: 'left', clickCount: 1 });
-        const deadline = Date.now() + 10_000;
-        while (window.contentView.children.includes(filmView) && Date.now() < deadline) {
-          await new Promise(resolve => setTimeout(resolve, 200));
-        }
-        if (window.contentView.children.includes(filmView)) {
-          // Synthetic input may not hit the button on every platform; the
-          // Escape channel must still switch back.
-          filmView.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
-          filmView.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
-          const escDeadline = Date.now() + 5_000;
-          while (window.contentView.children.includes(filmView) && Date.now() < escDeadline) {
+        const childCount = window.contentView.children.length;
+        for (let round = 0; round < 3; round += 1) {
+          await showFilmStudio(filmStudio.studioUrl());
+          if (!window.contentView.children.includes(filmView)) throw new Error('Film view not attached');
+          // Real mouse input at the button's actual rect (not DOM click,
+          // not Escape fallback: Escape masked a dead back button in CI
+          // while the real machine could not switch back at all).
+          const rect = await filmBarView.webContents.executeJavaScript(
+            `(() => { const r = document.getElementById('back').getBoundingClientRect();
+               return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
+          filmBarView.webContents.sendInputEvent({ type: 'mouseMove', x: rect.x, y: rect.y });
+          filmBarView.webContents.sendInputEvent({ type: 'mouseDown', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
+          filmBarView.webContents.sendInputEvent({ type: 'mouseUp', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
+          const deadline = Date.now() + 10_000;
+          while (window.contentView.children.includes(filmView) && Date.now() < deadline) {
             await new Promise(resolve => setTimeout(resolve, 200));
           }
+          if (window.contentView.children.includes(filmView)) {
+            throw new Error(`Back button did not switch back (round ${round})`);
+          }
         }
-        if (window.contentView.children.includes(filmView)) throw new Error('Could not switch back from film studio');
+        if (window.contentView.children.length !== childCount) {
+          throw new Error('View count grew across switch roundtrips');
+        }
         await filmStudio.stop();
         result.filmSwitchBack = true;
       }

@@ -22,13 +22,20 @@
   if (label.captionPad) document.body.style.paddingRight = label.captionPad + 'px';
   // Prefer the preload bridge; if it never ran, fall back to a navigation
   // the main process intercepts. Either path must switch views.
-  document.getElementById('back').onclick = () =>
+  // Braces matter: without them the arrow body ends at the semicolon and
+  // the back/return call runs once at page load instead of on click,
+  // leaving the buttons dead (only the log line) on the real machine.
+  document.getElementById('back').onclick = () => {
     console.log('film-bar back clicked, bridge=' + !!window.filmBar);
-    window.filmBar ? window.filmBar.back() : location.href = 'xingebar://back';
-  document.getElementById('ret').onclick = () =>
+    if (window.filmBar) window.filmBar.back(); else location.href = 'xingebar://back';
+  };
+  document.getElementById('ret').onclick = () => {
     console.log('film-bar return clicked, bridge=' + !!window.filmBar);
-    window.filmBar ? window.filmBar.returnFilm() : location.href = 'xingebar://return';
+    if (window.filmBar) window.filmBar.returnFilm(); else location.href = 'xingebar://return';
+  };
   window.filmBar?.onState(state => {
-    document.getElementById('note').textContent = state.noFilm ? (label.none || '') : '';
+    document.getElementById('note').textContent = state.starting
+      ? (label.starting || '正在启动成片工坊…')
+      : state.noFilm ? (label.none || '') : '';
   });
 </script>

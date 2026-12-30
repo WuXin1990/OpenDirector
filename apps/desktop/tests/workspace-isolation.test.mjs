@@ -18,9 +18,9 @@ function fixture() {
   return { root, legacy, workspace: join(root, 'data', 'workspace') };
 }
 
-test('first run copies projects and model settings, skips catalog/locks/weights, keeps legacy', () => {
+test('first run copies projects and model settings, skips catalog/locks/weights, keeps legacy', async () => {
   const { legacy, workspace } = fixture();
-  const report = importLegacyWorkspace({ workspace, legacy });
+  const report = await importLegacyWorkspace({ workspace, legacy });
   assert.equal(report.imported, true);
   assert.equal(readFileSync(join(workspace, 'projects', 'ep01', 'project.json'), 'utf8'), '{"title":"EP01"}');
   assert.equal(existsSync(join(workspace, '.opendirector', 'models.json')), true);
@@ -31,14 +31,14 @@ test('first run copies projects and model settings, skips catalog/locks/weights,
   assert.equal(existsSync(join(workspace, IMPORT_MARKER)), true);
   // Second run is a no-op even if legacy gains new projects.
   mkdirSync(join(legacy, 'projects', 'ep02'), { recursive: true });
-  assert.equal(importLegacyWorkspace({ workspace, legacy }).imported, false);
+  assert.equal((await importLegacyWorkspace({ workspace, legacy })).imported, false);
   assert.equal(existsSync(join(workspace, 'projects', 'ep02')), false);
 });
 
-test('empty legacy marks imported without copying', () => {
+test('empty legacy marks imported without copying', async () => {
   const root = mkdtempSync(join(tmpdir(), 'xinge-isolation-'));
   const workspace = join(root, 'workspace');
-  const report = importLegacyWorkspace({ workspace, legacy: join(root, 'missing') });
+  const report = await importLegacyWorkspace({ workspace, legacy: join(root, 'missing') });
   assert.equal(report.imported, false);
   assert.equal(existsSync(join(workspace, IMPORT_MARKER)), true);
 });

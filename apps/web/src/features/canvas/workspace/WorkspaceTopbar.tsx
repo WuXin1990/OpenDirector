@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 
 import xingeDirectorLogoAnimation from "../../../assets/xinge_director_logo_anim.gif";
 import { errorMessage } from "../../../backend/api.ts";
@@ -117,6 +117,7 @@ export function WorkspaceTopbar({
   onImportDocument,
   onOpenSettings,
 }: WorkspaceTopbarProps) {
+  const [filmOpening, setFilmOpening] = useState(false);
   return (
     <header className="cw-topbar">
       <div className="cw-project-heading">
@@ -148,13 +149,16 @@ export function WorkspaceTopbar({
               {t("common.directorCanvas")}
             </button>
             <span aria-hidden="true">|</span>
-            <button type="button" aria-pressed="false"
+            <button type="button" aria-pressed="false" disabled={filmOpening}
               onClick={() => {
+                if (filmOpening) return;
+                setFilmOpening(true);
                 void window.opendirectorDesktop?.showFilmStudio?.()
                   .then(result => {
                     if (!result?.available) onNotify(t("common.filmStudioUnavailable"));
                   })
-                  .catch(() => onNotify(t("common.filmStudioUnavailable")));
+                  .catch(() => onNotify(t("common.filmStudioUnavailable")))
+                  .finally(() => setFilmOpening(false));
               }}>
               {t("common.filmStudio")}
             </button>

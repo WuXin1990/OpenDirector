@@ -6,7 +6,8 @@
 // workspace is userData/workspace — beside the exe for the portable build)
 // and, on first run, copies existing projects and model settings over from
 // the legacy shared workspace. The legacy copy is never modified or deleted.
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cp } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve, win32 } from 'node:path';
 
@@ -43,8 +44,10 @@ function hasEntries(dir) {
   try { return readdirSync(dir).length > 0; } catch { return false; }
 }
 
-function copyTree(source, target) {
-  cpSync(source, target, {
+async function copyTree(source, target) {
+  // Async copy: cpSync blocked the main process for the whole first-run
+  // import (projects can be gigabytes), freezing splash and window.
+  await cp(source, target, {
     recursive: true,
     force: false, // never overwrite what the new workspace already has
     errorOnExist: false,
@@ -55,7 +58,7 @@ function copyTree(source, target) {
 
 // Copy projects + model/app settings from the legacy workspace into the
 // isolated one, once. Returns a small report for logging; never throws.
-export function importLegacyWorkspace({ workspace, legacy, log = () => {} }) {
+export async function importLegacyWorkspace({ workspace, legacy, log = () => {} }) {
   const report = { imported: false, source: legacy, workspace };
   try {
     if (!legacy || resolve(legacy) === resolve(workspace)) return report;
@@ -69,8 +72,8 @@ export function importLegacyWorkspace({ workspace, legacy, log = () => {} }) {
       return report;
     }
     mkdirSync(workspace, { recursive: true });
-    if (hasEntries(legacyProjects)) copyTree(legacyProjects, join(workspace, 'projects'));
-    if (existsSync(legacyState)) copyTree(legacyState, join(workspace, '.opendirector'));
+    if (hasEntries(legacyProjects)) await copyTree(legacyProjects, join(workspace, 'projects'));
+    if (existsSync(legacyState)) await copyTree(legacyState, join(workspace, '.opendirector'));
     writeFileSync(join(workspace, IMPORT_MARKER), JSON.stringify({ source: legacy, importedAt: new Date().toISOString() }));
     report.imported = true;
     log(`Imported existing projects from ${legacy} into ${workspace} (original left untouched)\n`);
