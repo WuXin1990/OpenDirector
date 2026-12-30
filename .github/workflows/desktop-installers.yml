@@ -45,24 +45,6 @@ jobs:
           media="$RUNNER_TEMP/desktop-media"
           bash apps/desktop/scripts/ffmpeg-mac/fetch.sh "$media"
           echo "OPENDIRECTOR_FFMPEG_DIR=$media" >> "$GITHUB_ENV"
-      - name: Assemble built-in film studio runtime
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          repository: WuXin1990/XinGeFilm
-          ref: f88f609e327648c0ab75d5e8617b940d85e0acaa
-          path: film-src
-          persist-credentials: false
-      - name: Build film studio UI and runtime
-        shell: bash
-        run: |
-          corepack enable
-          cd film-src
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm --filter openfilm run build:ui
-          cd ..
-          node scripts/assemble-film-runtime.mjs --source film-src \
-            --out apps/desktop/film-runtime --commit f88f609e327648c0ab75d5e8617b940d85e0acaa
-          test -s apps/desktop/film-runtime/manifest.json
       - name: Build desktop application
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -201,24 +183,6 @@ jobs:
         with:
           path: apps/desktop/node_modules
           key: ${{ steps.desktop-npm.outputs.cache-primary-key }}
-      - name: Assemble built-in film studio runtime
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          repository: WuXin1990/XinGeFilm
-          ref: f88f609e327648c0ab75d5e8617b940d85e0acaa
-          path: film-src
-          persist-credentials: false
-      - name: Build film studio UI and runtime
-        shell: bash
-        run: |
-          corepack enable
-          cd film-src
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm --filter openfilm run build:ui
-          cd ..
-          node scripts/assemble-film-runtime.mjs --source film-src \
-            --out apps/desktop/film-runtime --commit f88f609e327648c0ab75d5e8617b940d85e0acaa
-          test -s apps/desktop/film-runtime/manifest.json
       - name: Build Windows portable exe
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -242,16 +206,16 @@ jobs:
           $name = "XinGeDirector-v$env:DESKTOP_VERSION-win-${{ matrix.arch }}-portable.exe"
           $portable = Get-Item "apps/desktop/build/$name"
           Write-Host "Windows portable exe bytes: $($portable.Length)"
-          # The same build unpacked, for layout checks the single file hides:
-          # resources/film is the built-in 成片工坊 runtime.
+          # The same build unpacked, for layout checks the single file hides.
+          # Standalone form: no bundled film runtime may be present.
           Push-Location apps/desktop
           npx electron-builder --win dir --${{ matrix.arch }}
           if ($LASTEXITCODE -ne 0) { throw 'Unpacked layout build failed' }
           Pop-Location
           $unpacked = Get-ChildItem apps/desktop/build -Directory |
             Where-Object Name -like 'win*unpacked' | Select-Object -First 1
-          if (-not (Test-Path (Join-Path $unpacked.FullName 'resources/film/manifest.json'))) {
-            throw 'Built-in film studio runtime missing from package'
+          if (Test-Path (Join-Path $unpacked.FullName 'resources/film')) {
+            throw 'Bundled film runtime present in standalone package'
           }
           node apps/desktop/scripts/smoke.mjs (Join-Path $unpacked.FullName '心哥导演台.exe')
           if ($LASTEXITCODE -ne 0) { throw 'Unpacked application smoke test failed' }
@@ -261,7 +225,7 @@ jobs:
           $exe = Join-Path $portableDir $name
           Copy-Item $portable.FullName $exe
           # Fresh data/ has no seeded onboarding fixtures; basic smoke proves
-          # Host, workbench, film runtime and data-beside-exe. Full UI smoke
+          # Host, workbench, standalone form and data-beside-exe. Full UI smoke
           # already ran against the unpacked build above.
           $env:OPENDIRECTOR_DESKTOP_SMOKE_BASIC = '1'
           $stdout = Join-Path $portableDir 'smoke-stdout.log'
