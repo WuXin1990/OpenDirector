@@ -48,6 +48,10 @@ export async function smokeWindow({ window, host, getLocale }) {
     }
     result.mediaDrop = projectId;
     if (result.projectIds.length === 1) {
+      await smokeCanvasDrag(window, projectId);
+      result.canvasDrag = true;
+      await smokeModelSettingsSave(window);
+      result.modelSettingsSave = true;
       await smokeVideoFullscreen(window);
       result.videoFullscreen = true;
     }
@@ -232,7 +236,19 @@ export async function smokeWindow({ window, host, getLocale }) {
     result.chrome = chrome;
   }
   if (process.env.OPENDIRECTOR_DESKTOP_SMOKE_DELETE === '1') {
-    await window.webContents.executeJavaScript("document.querySelector('.od-sidebar-create').click()");
+    // Real mouse on the sidebar create button: a DOM click would pass
+    // even if a drag region or overlay ate the user's click.
+    const createPoint = await waitFor(() => window.webContents.executeJavaScript(`(() => {
+      const button = document.querySelector('.od-sidebar-create');
+      if (!button) return null;
+      const r = button.getBoundingClientRect();
+      const p = { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+      return button.contains(document.elementFromPoint(p.x, p.y)) ? p : null;
+    })()`), 'New project button is not reachable by mouse');
+    window.webContents.sendInputEvent({ type: 'mouseMove', ...createPoint });
+    window.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...createPoint });
+    window.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...createPoint });
+    result.projectCreateMouse = true;
     await waitFor(() => window.webContents.executeJavaScript("!!document.querySelector('.cw-project-name-editor input')"), 'Deletion test project was not created');
     await window.webContents.executeJavaScript("document.querySelector('.cw-project-name-editor input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))");
     await waitFor(() => window.webContents.executeJavaScript("!!document.querySelector('.cw-save-status i.saved') && !document.querySelector('.cw-project-name-editor input')"), 'Deletion test project was not saved');
@@ -703,6 +719,68 @@ async function smokeTraceWindows(window, projectId) {
   await window.webContents.insertText(' and continued afterward');
   await waitFor(async () => (await draft())?.includes('continued afterward'), 'Assistant composer stopped accepting input');
   if (openedChat) await evaluate("document.querySelector('.cw-assistant-collapse').click()");
+}
+
+// Real-mouse canvas operation: drag the dropped image node and require
+// the new position to persist through the project API (not just move in
+// the DOM), which is the path a user's drag takes.
+async function smokeCanvasDrag(window, projectId) {
+  const read = () => window.webContents.executeJavaScript(`(async () => {
+    const response = await fetch('/api/creation/projects/' + ${JSON.stringify(projectId)},
+      { headers: { 'X-OpenDirector-Request': '1' } });
+    if (!response.ok) return null;
+    const { canvasItems } = await response.json();
+    const item = canvasItems.find(entry => entry.kind === 'image' && entry.binding.role === 'material');
+    return item ? { id: item.id, x: item.position.x, y: item.position.y } : null;
+  })()`);
+  const before = await waitFor(read, 'Dropped image node was not in the project');
+  const point = await waitFor(() => window.webContents.executeJavaScript(`(() => {
+    const node = document.querySelector('.react-flow__node[data-id=${JSON.stringify(before.id)}]');
+    if (!node) return null;
+    const r = node.getBoundingClientRect();
+    const p = { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + Math.min(24, r.height / 2)) };
+    return node.contains(document.elementFromPoint(p.x, p.y)) ? p : null;
+  })()`), 'Dropped image node is not reachable by mouse');
+  const { webContents } = window;
+  webContents.sendInputEvent({ type: 'mouseMove', ...point });
+  webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });
+  for (let step = 1; step <= 8; step++) {
+    webContents.sendInputEvent({ type: 'mouseMove',
+      x: point.x + step * 10, y: point.y + step * 5 });
+    await delay(30);
+  }
+  webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1,
+    x: point.x + 80, y: point.y + 40 });
+  await waitFor(async () => {
+    const after = await read();
+    return after && (Math.abs(after.x - before.x) > 20 || Math.abs(after.y - before.y) > 10)
+      && await window.webContents.executeJavaScript(
+        "!!document.querySelector('.cw-save-status i.saved')");
+  }, 'Canvas drag did not persist the node position');
+}
+
+// Model settings save through the same API the settings UI posts to:
+// create a video-kind config, read it back from the list, delete it, and
+// require it gone. capabilityAutoCheck stays off so no network is touched.
+async function smokeModelSettingsSave(window) {
+  const outcome = await window.webContents.executeJavaScript(`(async () => {
+    const headers = { 'X-OpenDirector-Request': '1', 'content-type': 'application/json' };
+    const created = await fetch('/api/model-configs', { method: 'POST', headers,
+      body: JSON.stringify({ kind: 'video', url: 'http://127.0.0.1:1/v1',
+        modelId: 'desktop-smoke-video', apiKey: '', connectionType: 'self_hosted',
+        protocol: 'openai', authMode: 'none', capabilityAutoCheck: false }) });
+    if (!created.ok) return { step: 'create', status: created.status };
+    const saved = await created.json();
+    const list = await (await fetch('/api/model-configs', { headers })).json();
+    if (!list.some(item => item.id === saved.id && item.modelId === 'desktop-smoke-video')) {
+      return { step: 'list-after-create' };
+    }
+    const removed = await fetch('/api/model-configs/' + saved.id, { method: 'DELETE', headers });
+    if (!removed.ok) return { step: 'delete', status: removed.status };
+    const after = await (await fetch('/api/model-configs', { headers })).json();
+    return after.some(item => item.id === saved.id) ? { step: 'list-after-delete' } : { ok: true };
+  })()`);
+  if (!outcome?.ok) throw new Error(`Model settings save failed: ${JSON.stringify(outcome)}`);
 }
 
 async function waitFor(check, message, attempts = 150) {
