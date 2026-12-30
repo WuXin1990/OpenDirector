@@ -21,7 +21,13 @@ contextBridge.exposeInMainWorld('opendirectorDesktop', {
   onFilmReturned: callback => {
     const unsubscribe = listen('desktop:film-returned', callback);
     ipcRenderer.send('desktop:film-returned-ready');
-    return unsubscribe;
+    // Canvas unmount (back to home) must revoke readiness, or the main
+    // process sends returns to a renderer with no listener and the film
+    // is silently never imported.
+    return () => {
+      unsubscribe();
+      ipcRenderer.send('desktop:film-returned-unready');
+    };
   },
   registerSession: id => ipcRenderer.send('desktop:session', id),
   setLocale: locale => ipcRenderer.send('desktop:locale', locale),

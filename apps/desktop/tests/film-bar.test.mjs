@@ -39,3 +39,22 @@ test('smoke until tolerates synchronous checks and host.url joins with a slash',
   assert.doesNotMatch(main, /\$\{host\.url\}api\//);
   assert.match(main, /\$\{host\.url\}\/api\/creation\/projects/);
 });
+
+// Regression (run24): the film-returned listener only exists inside the
+// canvas, so returning from the home screen queued the film forever with
+// rendererReady=false and no user feedback; and canvas unmount never
+// revoked readiness, so a later return was sent to a dead listener.
+// Unsubscribe must send unready, main must handle it, queueing must tell
+// the user, and smoke must open a project before returning.
+test('film return handshake revokes readiness and smoke opens a project first', () => {
+  const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
+  const preload = readFileSync(join(src, 'preload.cjs'), 'utf8');
+  const main = readFileSync(join(src, 'main.mjs'), 'utf8');
+  assert.match(preload, /desktop:film-returned-unready/);
+  assert.match(main, /ipcMain\.on\('desktop:film-returned-unready'/);
+  assert.match(main, /filmReturnQueued/);
+  const smoke = main.slice(main.indexOf('prepareFilmReturn(landed.path)'));
+  assert.ok(smoke.indexOf('od-home-project') < smoke.indexOf('queueReturnedFilm(link)'),
+    'smoke opens a project before queueing the return');
+  assert.match(smoke, /until\(\(\) => filmReturnRendererReady/);
+});

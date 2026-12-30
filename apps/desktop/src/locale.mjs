@@ -27,6 +27,7 @@ export const messages = {
     failed: 'Operation failed', close: 'Close', save: 'Save file',
     portableDataFallback: 'Data is not beside the exe this time. Actual data folder: {path}',
     portableDataFailed: 'Could not create/write the data folder beside the exe ({path}): {error}. Move the exe to a writable folder (not Program Files) and restart to keep data beside it.',
+    filmReturnQueued: 'Film received from the film studio: {title}. No project is open, so it will be imported automatically when you open a project. Saved at {path}',
     portableEnvMissing: 'The portable launcher variables were not passed (the inner exe may have been started directly). Double-click the downloaded portable exe itself so data stays in the data folder beside it.',
   },
   'zh-CN': {
@@ -57,6 +58,7 @@ export const messages = {
     failed: '操作失败', close: '关闭', save: '保存文件',
     portableDataFallback: '这次数据不在 exe 旁边。实际数据目录：{path}',
     portableDataFailed: '无法在 exe 旁创建/写入数据文件夹（{path}）：{error}。把 exe 移到可写文件夹（不要放 Program Files）后重启，数据就会放在 exe 旁。',
+    filmReturnQueued: '已收到成片工坊回传：{title}。当前没有打开项目，打开任意项目后会自动导入。成片已保存到 {path}',
     portableEnvMissing: '免安装启动器没有把路径传进来（可能直接运行了内部 exe）。请双击下载的免安装 exe 本身，数据才会放在它旁边的 data 文件夹。',
   },
 };

@@ -220,7 +220,19 @@ function queueReturnedFilm(url) {
       if (filmReturnRendererReady && current) {
         current.webContents.send('desktop:film-returned', payload);
       } else {
+        // No canvas is listening (home screen / cold start): queue for
+        // the next project open, but say so — a silent queue looks like
+        // the return vanished.
         pendingFilmReturns.push(payload);
+        log.write(`Returned film queued until a project opens: ${result.path}\n`);
+        if (!process.argv.includes('--smoke')) {
+          void dialog.showMessageBox(liveWindow() ?? undefined, {
+            type: 'info', title: text().app,
+            message: text().filmReturnQueued
+              .replace('{title}', result.title).replace('{path}', result.path),
+            buttons: [text().close],
+          });
+        }
       }
       // A return means "back to the director": if the studio view is up
       // (an external return link while editing there), switch back so the
@@ -372,6 +384,10 @@ function returnFilmFromBar() {
 }
 ipcMain.on('desktop:film-return', event => {
   if (event.sender === filmBarView?.webContents) returnFilmFromBar();
+});
+ipcMain.on('desktop:film-returned-unready', event => {
+  if (!trusted(event)) return;
+  filmReturnRendererReady = false;
 });
 ipcMain.on('desktop:film-returned-ready', event => {
   if (!trusted(event)) return;
@@ -1017,6 +1033,27 @@ async function smokeFilmStudio(basic) {
       const fingerprint = 'sha256:' + await sha256File(returnFile);
       const link = await prepareFilmReturn(landed.path);
       if (!link) throw new Error('No rendered film to return from the landed timeline project');
+      // The return imports into the open project: the renderer only
+      // registers its film-returned listener inside the canvas, so
+      // returning from the home screen queues forever (run24). Walk
+      // the user's real path — open a project first (real mouse on
+      // the home project card when on home), wait for the canvas
+      // listener and a saved/ready document, then return.
+      if (!filmReturnRendererReady) {
+        const point = await until(() => window.webContents.executeJavaScript(`(() => {
+          const el = document.querySelector('.od-home-project, .od-library-item button, .od-project-sidebar nav button');
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          if (!r.width) return null;
+          const p = { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+          return el.contains(document.elementFromPoint(p.x, p.y)) ? p : null;
+        })()`), 'No project card to open before film return', 30_000);
+        mouseClick(window.webContents, point);
+      }
+      await until(() => filmReturnRendererReady
+        && window.webContents.executeJavaScript(
+          "!!document.querySelector('.cw-topbar') && !!document.querySelector('.cw-save-status')"),
+        'Canvas did not become ready for film return import', 30_000);
       queueReturnedFilm(link);
       const headers = { 'X-OpenDirector-Request': '1' };
       let seenAssets = [];

@@ -1075,8 +1075,20 @@ export function useWorkspaceTransfer(rt: WorkspaceRuntime, readOnly: boolean) {
     }
   };
   const filmReturnChain = useRef<Promise<void>>(Promise.resolve());
+  const filmReturnState = useRef({ readOnly, ready, docId: doc.id });
+  filmReturnState.current = { readOnly, ready, docId: doc.id };
   const handleReturnedFilm = async (film: import("../../../desktop.ts").ReturnedFilm) => {
-    if (readOnly || !ready || switchPending.current || !doc.id) {
+    // A return can land while the project is still loading or switching:
+    // wait for the document instead of dropping the import with only a
+    // saved-path toast.
+    const deadline = Date.now() + 30_000;
+    while ((filmReturnState.current.readOnly || !filmReturnState.current.ready
+      || switchPending.current || !filmReturnState.current.docId)
+      && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    if (filmReturnState.current.readOnly || !filmReturnState.current.ready
+      || switchPending.current || !filmReturnState.current.docId) {
       notify(t("timeline.film.returnSaved", { title: film.title, path: film.path }));
       return;
     }
