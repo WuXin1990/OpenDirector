@@ -78,7 +78,7 @@ def _snapshot(client, version_only):
     if result.downloadUrl:
         suffix = SUFFIX.get(result.platform)
         if not suffix or not package or result.installation != "desktop" or result.downloadUrl != (
-                f"{RELEASES}/download/v{package}/OpenDirector-v{package}-{suffix}"):
+                f"{RELEASES}/download/v{package}/XinGeDirector-v{package}-{suffix}"):
             raise ValueError("Invalid installer")
     return result.model_dump()
 
