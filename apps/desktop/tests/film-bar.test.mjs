@@ -16,3 +16,13 @@ test('film bar back/return handlers contain their call inside braces', () => {
     assert.match(html, handler, `${id} handler must call ${call} inside a braced body`);
   }
 });
+
+// The bar must explain every return outcome (no film, no project open,
+// returning) instead of silently doing nothing, and the return button
+// must go inert while a return is being prepared.
+test('film bar shows return notes and disables return while returning', () => {
+  for (const note of ['starting', 'noFilm', 'openFirst', 'returning', 'unavailable']) {
+    assert.match(html, new RegExp(`${note}:`), `note ${note} has a label`);
+  }
+  assert.match(html, /getElementById\('ret'\)\.disabled = note === 'returning'/);
+});

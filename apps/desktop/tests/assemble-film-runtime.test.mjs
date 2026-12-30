@@ -17,7 +17,7 @@ function writeJson(path, value) {
 // @shiguredo/rnnoise-wasm: exports carries only "types"/"import", so
 // require.resolve throws ERR_PACKAGE_PATH_NOT_EXPORTED while the runtime's
 // dynamic import works. The assemble self-check must not flag it.
-function fixture(entryExists = true) {
+function fixture(entryExists = true, workbenches = ['screening', 'cut', 'canvas']) {
   const root = mkdtempSync(join(tmpdir(), 'xinge-assemble-'));
   const pkg = join(root, 'source', 'packages', 'openfilm');
   writeJson(join(pkg, 'package.json'), {
@@ -26,8 +26,14 @@ function fixture(entryExists = true) {
   });
   mkdirSync(join(pkg, 'studio', 'server'), { recursive: true });
   writeFileSync(join(pkg, 'studio', 'server', 'main.mjs'), '');
-  mkdirSync(join(pkg, 'studio', 'ui', 'dist'), { recursive: true });
-  writeFileSync(join(pkg, 'studio', 'ui', 'dist', 'index.html'), '');
+  mkdirSync(join(pkg, 'studio', 'ui', 'dist', 'assets'), { recursive: true });
+  const imports = {};
+  for (const workbench of workbenches) {
+    imports[`openfilm/workbench/${workbench}`] = `/assets/workbench-${workbench}.js`;
+    writeFileSync(join(pkg, 'studio', 'ui', 'dist', 'assets', `workbench-${workbench}.js`), 'export {};');
+  }
+  writeFileSync(join(pkg, 'studio', 'ui', 'dist', 'index.html'),
+    `<script type="importmap">${JSON.stringify({ imports })}</script>`);
   const dep = join(pkg, 'node_modules', '@shiguredo', 'rnnoise-wasm');
   writeJson(join(dep, 'package.json'), {
     name: '@shiguredo/rnnoise-wasm', version: '2025.1.5', type: 'module',
@@ -87,5 +93,14 @@ test('assemble still fails when the dependency entry file is missing', t => {
   assert.throws(
     () => execFileSync(process.execPath, [script, '--source', source, '--out', out], { encoding: 'utf8', stdio: 'pipe' }),
     /does not resolve/,
+  );
+});
+
+test('assemble fails when an editor workbench chunk is missing from the UI build', t => {
+  const { root, source, out } = fixture(true, ['cut', 'canvas']);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.throws(
+    () => execFileSync(process.execPath, [script, '--source', source, '--out', out], { encoding: 'utf8', stdio: 'pipe' }),
+    /missing the screening workbench/,
   );
 });

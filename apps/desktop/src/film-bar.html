@@ -34,8 +34,17 @@
     if (window.filmBar) window.filmBar.returnFilm(); else location.href = 'xingebar://return';
   };
   window.filmBar?.onState(state => {
-    document.getElementById('note').textContent = state.starting
-      ? (label.starting || '正在启动成片工坊…')
-      : state.noFilm ? (label.none || '') : '';
+    const note = state.note
+      ?? (state.starting ? 'starting' : state.noFilm ? 'noFilm' : null);
+    document.getElementById('note').textContent = {
+      starting: label.starting || '正在启动成片工坊…',
+      noFilm: label.none || '',
+      openFirst: label.openFirst || '',
+      returning: label.returning || '',
+      unavailable: label.unavailable || '',
+    }[note] || '';
+    // While a return is being prepared the button is inert, so 连点
+    // cannot race two return requests over the same film.
+    document.getElementById('ret').disabled = note === 'returning';
   });
 </script>

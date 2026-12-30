@@ -80,6 +80,23 @@ copy(join(pkg, 'studio', 'client.mjs'), join(pkgOut, 'studio', 'client.mjs'));
 copy(join(pkg, 'studio', 'plugin-command.mjs'), join(pkgOut, 'studio', 'plugin-command.mjs'));
 mkdirSync(join(pkgOut, 'studio', 'ui'), { recursive: true });
 copy(join(pkg, 'studio', 'ui', 'dist'), join(pkgOut, 'studio', 'ui', 'dist'));
+// The editors a project opens with (放映 Screening / 剪辑 Cut, whose
+// Color board rides inside it / 画布 Canvas) are separate workbench
+// chunks named in the page's import map. A UI build that dropped one
+// still passes a health check and opens projects, then fails only when
+// the user switches to that editor — fail the assembly instead.
+{
+  const dist = join(pkgOut, 'studio', 'ui', 'dist');
+  const indexHtml = readFileSync(join(dist, 'index.html'), 'utf8');
+  for (const workbench of ['screening', 'cut', 'canvas']) {
+    const named = indexHtml.match(
+      new RegExp(`"openfilm/workbench/${workbench}"\\s*:\\s*"/([^"]+)"`));
+    if (!named || !existsSync(join(dist, named[1]))) {
+      throw new Error(
+        `Film studio UI is missing the ${workbench} workbench chunk; rebuild the Studio UI`);
+    }
+  }
+}
 // Plugins live at the repository root and are bundled into the package,
 // exactly as upstream's scripts/bundle-plugins.mjs does for its own builds.
 copy(join(source, 'plugins'), join(pkgOut, 'plugins'), from =>

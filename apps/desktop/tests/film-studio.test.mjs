@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { spawn } from 'node:child_process';
 import {
-  createFilmStudio, filmRuntimeDiagnosis, filmRuntimeLayout, findLatestRenderedFilm, prepareFilmReturn,
+  buildSmokeFilmPackage, createFilmStudio, filmRuntimeDiagnosis, filmRuntimeLayout,
+  findLatestRenderedFilm, prepareFilmReturn,
 } from '../src/film-studio.mjs';
 
 // A fake Studio server speaking the verified contract: run.json in
@@ -31,6 +32,13 @@ const server = createServer((req, res) => {
       send(200, { project: { id: 'smoke-id', path }, url: '/?key=' + key, pages: 1 });
     });
     return;
+  }
+  if (req.url === '/api/projects') {
+    if (req.headers['x-studio-key'] !== key) return send(401, { error: 'bad key' });
+    return send(200, { projects: [
+      { id: 'smoke-id', path: '/tmp/smoke-project', name: '冒烟片' },
+      { id: 'other-id', path: '/tmp/other-project', name: '别的片' },
+    ] });
   }
   if (req.url === '/api/projects/smoke-id') {
     if (req.headers['x-studio-key'] !== key) return send(401, { error: 'bad key' });
@@ -167,5 +175,117 @@ test('verifyProjectOpen opens a real project beside the Studio home and reads it
   assert.equal(
     readFileSync(join(root, 'film-projects', 'smoke-project', 'film.html'), 'utf8'),
     '<!doctype html><title>smoke</title>');
+  await studio.stop();
+});
+
+test('renderSampleFilm runs the bundled CLI and requires a new MP4', async t => {
+  const { root, runtimeDir, dataDir } = fakeRuntime(t);
+  // Fake `openfilm film render`: writes exports/render.mp4 in the cwd,
+  // and refuses to run outside the isolated sidecar environment.
+  const binDir = join(runtimeDir, 'openfilm', 'bin');
+  mkdirSync(binDir, { recursive: true });
+  writeFileSync(join(binDir, 'openfilm.mjs'), `
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+if (process.argv.slice(2).join(' ') !== 'film render') process.exit(2);
+if (process.env.OPENFILM_HOME !== ${JSON.stringify('__DATA__')}) process.exit(3);
+mkdirSync(join(process.cwd(), 'exports'), { recursive: true });
+writeFileSync(join(process.cwd(), 'exports', 'render.mp4'), 'rendered-bytes');
+`.replace('__DATA__', dataDir));
+  const studio = createFilmStudio({ runtimeDir, dataDir });
+  t.after(() => studio.stop());
+  // No seeded clip yet: the smoke must fail loudly, not render nothing.
+  await assert.rejects(studio.renderSampleFilm(), /clip missing/);
+  const dir = studio.smokeProjectDir();
+  mkdirSync(join(dir, 'assets'), { recursive: true });
+  writeFileSync(join(dir, 'assets', 'clip.mp4'), 'clip-bytes');
+  const rendered = await studio.renderSampleFilm({ timeoutMs: 10_000 });
+  assert.equal(rendered.relative, 'exports/render.mp4');
+  assert.equal(rendered.byteSize, 'rendered-bytes'.length);
+  assert.match(readFileSync(join(dir, 'film.html'), 'utf8'), /assets\/clip\.mp4#t=0,1/);
+  assert.equal(root.length > 0, true);
+});
+
+test('smoke film package lands through the real bridge extractor', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'film-package-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { landFilmProject } = await import('../src/xingefilm-bridge.mjs');
+  const landed = await landFilmProject(
+    { title: 'smoke-timeline', zip: buildSmokeFilmPackage(Buffer.from('clip-bytes')) },
+    { baseDir: join(root, 'film-projects') });
+  assert.match(readFileSync(join(landed.path, 'film.html'), 'utf8'), /smoke-timeline/);
+  assert.equal(readFileSync(join(landed.path, 'assets', 'clip.mp4'), 'utf8'), 'clip-bytes');
+  const manifest = JSON.parse(readFileSync(join(landed.path, 'xinge-project.json'), 'utf8'));
+  assert.equal(manifest.format, 'xinge-bridge');
+  assert.equal(manifest.assets[0].byteSize, 'clip-bytes'.length);
+});
+
+test('return works for a Studio-native project and an Export-dialog film', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'film-return-native-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const project = join(root, '万妖剧场');
+  const exportsDir = join(root, 'studio-exports');
+  mkdirSync(project, { recursive: true });
+  mkdirSync(exportsDir, { recursive: true });
+  // No xinge-project.json (created inside 成片工坊), an older render
+  // beside film.html, and the newer Export-dialog film in the exports
+  // folder, plus another project's newer export that must not be taken.
+  writeFileSync(join(project, 'old-render.mp4'), 'old');
+  writeFileSync(join(exportsDir, '万妖剧场.mp4'), 'exported-film');
+  writeFileSync(join(exportsDir, '别的片.mp4'), 'not-this-one');
+  const past = new Date(Date.now() - 60_000);
+  utimesSync(join(project, 'old-render.mp4'), past, past);
+  const future = new Date(Date.now() + 60_000);
+  utimesSync(join(exportsDir, '别的片.mp4'), future, future);
+  // A zero-byte output (render just started) is never the returned film.
+  writeFileSync(join(project, 'starting.mp4'), '');
+  utimesSync(join(project, 'starting.mp4'), future, future);
+  const link = await prepareFilmReturn(project, {
+    exportsDir, projectName: '万妖剧场',
+    uuid: () => '22222222-2222-4222-8222-222222222222',
+  });
+  assert.match(link, /^xingedirector:\/\/return\?/);
+  const request = JSON.parse(
+    readFileSync(join(project, 'exchange', 'return-request.json'), 'utf8'));
+  assert.equal(request.file, 'exports/万妖剧场.mp4');
+  assert.equal(readFileSync(join(project, 'exports', '万妖剧场.mp4'), 'utf8'), 'exported-film');
+  const manifest = JSON.parse(readFileSync(join(project, 'xinge-project.json'), 'utf8'));
+  assert.equal(manifest.format, 'xinge-bridge');
+  assert.equal(manifest.title, '万妖剧场');
+});
+
+test('currentProject resolves the project on screen, not the list page', async t => {
+  const { runtimeDir, dataDir } = fakeRuntime(t);
+  const studio = createFilmStudio({ runtimeDir, dataDir });
+  t.after(() => studio.stop());
+  await studio.ensureStarted();
+  const origin = studio.status().origin;
+  assert.deepEqual(await studio.currentProject(`${origin}/projects/smoke-id?key=test-key`),
+    { id: 'smoke-id', path: '/tmp/smoke-project', name: '冒烟片' });
+  assert.equal(await studio.currentProject(`${origin}/projects`), null);
+  assert.equal(await studio.currentProject(`${origin}/?key=test-key`), null);
+  assert.equal(await studio.currentProject('not a url'), null);
+  await studio.stop();
+});
+
+test('a sidecar that never becomes healthy is killed, not re-waited forever', async t => {
+  const { runtimeDir, dataDir } = fakeRuntime(t);
+  // Replace the fake server with one that hangs without advertising.
+  writeFileSync(join(runtimeDir, 'openfilm', 'studio', 'server', 'main.mjs'),
+    'setInterval(() => {}, 1000);\n');
+  // A stale run.json from a previous run must not be connected to either.
+  mkdirSync(dataDir, { recursive: true });
+  writeFileSync(join(dataDir, 'run.json'),
+    JSON.stringify({ pid: 1, origin: 'http://127.0.0.1:9', key: 'stale' }));
+  let spawns = 0;
+  const studio = createFilmStudio({
+    runtimeDir, dataDir, healthTimeoutMs: 600,
+    spawnImpl: (cmd, args, options) => { spawns += 1; return spawn(cmd, args, options); },
+  });
+  t.after(() => studio.stop());
+  await assert.rejects(studio.ensureStarted(), /did not start in time/);
+  assert.equal(studio.status().running, false);
+  await assert.rejects(studio.ensureStarted(), /did not start in time/);
+  assert.equal(spawns, 2, 'the hung child was replaced, not kept');
   await studio.stop();
 });
