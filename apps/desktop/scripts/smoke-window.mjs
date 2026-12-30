@@ -784,24 +784,39 @@ async function smokeCanvasDrag(window, projectId) {
 
 // Model settings save through the same API the settings UI posts to:
 // create a video-kind config, read it back from the list, delete it, and
-// require it gone. capabilityAutoCheck stays off so no network is touched.
+// require it gone. The payload mirrors the built-in 心哥API preset's video
+// entry (protocol xingeapi_video, api connection, bearer auth); video kind
+// rejects protocol 'openai' server-side. The URL points at a dead local
+// port and capabilityAutoCheck stays off so no network is touched.
 async function smokeModelSettingsSave(window) {
   const outcome = await window.webContents.executeJavaScript(`(async () => {
     const headers = { 'X-OpenDirector-Request': '1', 'content-type': 'application/json' };
+    const bodyOf = async (response) => (await response.text()).slice(0, 500);
     const created = await fetch('/api/model-configs', { method: 'POST', headers,
       body: JSON.stringify({ kind: 'video', url: 'http://127.0.0.1:1/v1',
-        modelId: 'desktop-smoke-video', apiKey: '', connectionType: 'self_hosted',
-        protocol: 'openai', authMode: 'none', capabilityAutoCheck: false }) });
-    if (!created.ok) return { step: 'create', status: created.status };
+        modelId: 'desktop-smoke-video', apiKey: 'desktop-smoke-key',
+        connectionType: 'api', protocol: 'xingeapi_video', authMode: 'bearer',
+        capabilityAutoCheck: false }) });
+    if (!created.ok) return { step: 'create', status: created.status, body: await bodyOf(created) };
     const saved = await created.json();
-    const list = await (await fetch('/api/model-configs', { headers })).json();
+    const listResponse = await fetch('/api/model-configs', { headers });
+    if (!listResponse.ok) {
+      return { step: 'list-after-create', status: listResponse.status, body: await bodyOf(listResponse) };
+    }
+    const list = await listResponse.json();
     if (!list.some(item => item.id === saved.id && item.modelId === 'desktop-smoke-video')) {
-      return { step: 'list-after-create' };
+      return { step: 'list-after-create', savedId: saved.id,
+        listed: list.map(item => item.modelId) };
     }
     const removed = await fetch('/api/model-configs/' + saved.id, { method: 'DELETE', headers });
-    if (!removed.ok) return { step: 'delete', status: removed.status };
-    const after = await (await fetch('/api/model-configs', { headers })).json();
-    return after.some(item => item.id === saved.id) ? { step: 'list-after-delete' } : { ok: true };
+    if (!removed.ok) return { step: 'delete', status: removed.status, body: await bodyOf(removed) };
+    const afterResponse = await fetch('/api/model-configs', { headers });
+    if (!afterResponse.ok) {
+      return { step: 'list-after-delete', status: afterResponse.status, body: await bodyOf(afterResponse) };
+    }
+    const after = await afterResponse.json();
+    return after.some(item => item.id === saved.id)
+      ? { step: 'list-after-delete', savedId: saved.id } : { ok: true };
   })()`);
   if (!outcome?.ok) throw new Error(`Model settings save failed: ${JSON.stringify(outcome)}`);
 }
