@@ -19,8 +19,8 @@ from opendirector.domain.projects import ProjectError
 from opendirector.infrastructure.local_projects import write_json
 
 
-RELEASES = 'https://github.com/ThinkFlowLab/OpenDirector/releases'
-API = 'https://api.github.com/repos/ThinkFlowLab/OpenDirector/releases'
+RELEASES = 'https://github.com/WuXin1990/OpenDirector/releases'
+API = 'https://api.github.com/repos/WuXin1990/OpenDirector/releases'
 VERSION = r'(?:0|[1-9][0-9]*)'
 ETAG = r'^(W/)?"[a-zA-Z0-9_.:-]+"$'
 STABLE = re.compile(rf'{VERSION}\.{VERSION}\.{VERSION}')
@@ -137,7 +137,7 @@ def _select(pages, current, target, desktop):
         if desktop:
             if target not in SUFFIX:
                 break
-            name = f'OpenDirector-{release.tag_name}-{SUFFIX[target]}'
+            name = f'XinGeDirector-{release.tag_name}-{SUFFIX[target]}'
             url = next((a.browser_download_url for a in release.assets if a.name == name and a.state == 'uploaded'
                         and 0 < a.size < 2**53 and a.browser_download_url == f'{RELEASES}/download/{release.tag_name}/{name}'), None)
             if not url:
@@ -175,7 +175,7 @@ async def _fetch(previous):
     pages = []
     remaining = MAX_BYTES
     async with asyncio.timeout(10), httpx.AsyncClient(trust_env=False, timeout=10, headers={
-            'User-Agent': 'OpenDirector', 'Accept': 'application/vnd.github+json'}) as client:
+            'User-Agent': 'XinGeDirector', 'Accept': 'application/vnd.github+json'}) as client:
         while True:
             index = len(pages)
             saved = previous[index] if index < len(previous) else None
