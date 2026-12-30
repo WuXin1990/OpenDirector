@@ -1,2 +1,0 @@
-CI assembles the built-in 心哥成片台 runtime here (scripts/assemble-film-runtime.mjs);
-electron-builder ships it as resources/film inside the single 心哥导演台 package.
