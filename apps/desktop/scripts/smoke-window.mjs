@@ -734,13 +734,36 @@ async function smokeCanvasDrag(window, projectId) {
     return item ? { id: item.id, x: item.position.x, y: item.position.y } : null;
   })()`);
   const before = await waitFor(read, 'Dropped image node was not in the project');
-  const point = await waitFor(() => window.webContents.executeJavaScript(`(() => {
-    const node = document.querySelector('.react-flow__node[data-id=${JSON.stringify(before.id)}]');
-    if (!node) return null;
-    const r = node.getBoundingClientRect();
-    const p = { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + Math.min(24, r.height / 2)) };
-    return node.contains(document.elementFromPoint(p.x, p.y)) ? p : null;
-  })()`), 'Dropped image node is not reachable by mouse');
+  // Dropped files are laid out in a row from the drop point (index * 400px);
+  // the image is the third file, so at zoom 1 its centre sits ~774px right
+  // of the canvas centre, under the assistant panel / past the window edge.
+  // Fit the view first, as a user would, then drag with the real mouse.
+  await window.webContents.executeJavaScript("document.querySelector('.cw-zoom-button')?.click()");
+  await waitFor(() => window.webContents.executeJavaScript(
+    "!!document.querySelector('.cw-zoom-menu > button')"),
+  'Zoom menu did not open before canvas drag');
+  await window.webContents.executeJavaScript("document.querySelector('.cw-zoom-menu > button')?.click()");
+  await delay(500);
+  let reachState;
+  let point;
+  try {
+    point = await waitFor(async () => {
+      reachState = await window.webContents.executeJavaScript(`(() => {
+        const node = document.querySelector('.react-flow__node[data-id=${JSON.stringify(before.id)}]');
+        if (!node) return { ok: false, node: false };
+        const r = node.getBoundingClientRect();
+        const p = { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + Math.min(24, r.height / 2)) };
+        const hit = document.elementFromPoint(p.x, p.y);
+        return { ok: node.contains(hit), point: p,
+          rect: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)],
+          viewport: [innerWidth, innerHeight],
+          hit: hit ? { tag: hit.tagName, className: String(hit.className ?? '') } : null };
+      })()`);
+      return reachState?.ok ? reachState.point : null;
+    }, 'Dropped image node is not reachable by mouse');
+  } catch (error) {
+    throw new Error(`${error.message}: ${JSON.stringify(reachState)}`, { cause: error });
+  }
   const { webContents } = window;
   webContents.sendInputEvent({ type: 'mouseMove', ...point });
   webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });
