@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerMonitor, protocol, session, shell, nativeTheme, WebContentsView } from 'electron';
-import { createReadStream, createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { join, dirname, extname } from 'node:path';
@@ -985,8 +985,11 @@ async function smokeFilmStudio(basic) {
       { title: 'smoke-timeline', zip: buildSmokeFilmPackage(clipBytes) },
       { baseDir: join(userData, 'film-projects') });
     filmProjectPath = landed.path;
-    const opened = await filmStudio.openProject(landed.path);
-    if (!opened.project?.id) throw new Error('Landed timeline package did not open in film studio');
+    // Readable, not just opened: /api/open answers an id even when
+    // Studio judges the film unreadable, which is how a package whose
+    // clip style carried position:absolute passed this step and only
+    // failed later, at return import.
+    await filmStudio.verifyProjectReadable(landed.path);
     receipt.timelineFilmLanding = true;
 
     let filmFile = null;
@@ -1004,20 +1007,45 @@ async function smokeFilmStudio(basic) {
         filmFile = join(smokeDir, 'exports', 'smoke-return.mp4');
         writeFileSync(filmFile, clipBytes);
       }
-      const fingerprint = 'sha256:' + await sha256File(filmFile);
-      const link = await prepareFilmReturn(smokeDir);
-      if (!link) throw new Error('No rendered film to return from the smoke project');
+      // Return from the landed timeline project itself (the render
+      // sample lives in the smoke project; copy its film over), so
+      // send → readable in Studio → return → import is one chain on
+      // one project, as the user's 送到成片台精修 → 回传 is.
+      mkdirSync(join(landed.path, 'exports'), { recursive: true });
+      const returnFile = join(landed.path, 'exports', 'smoke-return.mp4');
+      writeFileSync(returnFile, readFileSync(filmFile));
+      const fingerprint = 'sha256:' + await sha256File(returnFile);
+      const link = await prepareFilmReturn(landed.path);
+      if (!link) throw new Error('No rendered film to return from the landed timeline project');
       queueReturnedFilm(link);
       const headers = { 'X-OpenDirector-Request': '1' };
-      await until(async () => {
-        const list = await (await fetch(`${host.url}/api/creation/projects`, { headers })).json();
-        for (const project of list.projects ?? []) {
-          const detail = await (await fetch(
-            `${host.url}/api/creation/projects/${project.id}`, { headers })).json();
-          if ((detail.assets ?? []).some(asset => asset.fingerprint === fingerprint)) return true;
-        }
-        return false;
-      }, 'Returned film was not imported into a director project', 30_000);
+      let seenAssets = [];
+      try {
+        await until(async () => {
+          const list = await (await fetch(`${host.url}/api/creation/projects`, { headers })).json();
+          seenAssets = [];
+          for (const project of list.projects ?? []) {
+            const detail = await (await fetch(
+              `${host.url}/api/creation/projects/${project.id}`, { headers })).json();
+            for (const asset of detail.assets ?? []) {
+              seenAssets.push(`${asset.name ?? asset.id}:${String(asset.fingerprint ?? '').slice(0, 19)}`);
+              if (asset.fingerprint === fingerprint) return true;
+            }
+          }
+          return false;
+        }, 'Returned film was not imported into a director project', 30_000);
+      } catch (error) {
+        // Say where the chain stopped instead of a bare timeout: was
+        // the one-time request consumed, did the film land in
+        // film-returns, what does the renderer show, which assets exist.
+        const listing = dir => { try { return readdirSync(dir).join(','); } catch { return 'missing'; } };
+        const toast = await window.webContents.executeJavaScript(
+          `document.body.innerText.slice(-600)`).catch(() => 'unavailable');
+        throw new Error(`${error.message}; exchange=[${listing(join(landed.path, 'exchange'))}]`
+          + ` film-returns=[${listing(join(userData, 'film-returns'))}]`
+          + ` rendererReady=${filmReturnRendererReady} pending=${pendingFilmReturns.length}`
+          + ` assets=[${seenAssets.join(',')}] rendererText=${JSON.stringify(toast)}`);
+      }
       receipt.filmReturnImport = true;
     }
     return receipt;

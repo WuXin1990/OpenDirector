@@ -457,17 +457,26 @@ export function exportTimelineFilmHtml(
           `at="${filmSeconds(start)}"`,
           `title="${xml(clip.resource.title)}"`,
         ];
-        if (clip.speed !== 1) attrs.push(`speed="${filmSeconds(clip.speed)}"`);
-        if (clip.resource.kind !== "image")
+        // A still takes neither speed nor sound attributes in a film
+        // sheet (Studio rejects the whole film.html as unreadable);
+        // its hold is the #t=0,length fragment above.
+        if (clip.resource.kind !== "image" && clip.speed !== 1)
+          attrs.push(`speed="${filmSeconds(clip.speed)}"`);
+        if (clip.resource.kind !== "image") {
           attrs.push(`volume="${filmSeconds(clip.volume)}"`);
-        if (clip.muted) attrs.push("muted");
+          if (clip.muted) attrs.push("muted");
+        }
         if (clip.resource.assetId)
           attrs.push(`data-xinge-asset-id="${xml(clip.resource.assetId)}"`);
         if (clip.resource.nodeId)
           attrs.push(`data-xinge-node-id="${xml(clip.resource.nodeId)}"`);
         if (clip.resource.kind === "audio")
           return `    <audio ${attrs.join(" ")}></audio>`;
-        const style = `position:absolute;left:0;top:0;width:${timeline.width}px;height:${timeline.height}px;object-fit:contain`;
+        // No position:absolute: a film clip is placed by left/top/
+        // width/height/rotate alone, and Studio refuses a clip whose
+        // style carries position (or inset/margin/transform/…) as
+        // "would move the clip", marking the whole film unreadable.
+        const style = `left:0;top:0;width:${timeline.width}px;height:${timeline.height}px;object-fit:contain`;
         const tag = clip.resource.kind === "image" ? "img" : "video";
         return `    <${tag} ${attrs.join(" ")} style="${style}"></${tag}>`;
       })

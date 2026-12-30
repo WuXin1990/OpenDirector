@@ -150,6 +150,11 @@ test("Timeline Film Export — film.html carries tracks, trims, speed, volume an
   assert.match(html, /title="镜头&lt;一&gt;\.mp4" speed="2" volume="0\.5"/);
   assert.match(html, /data-xinge-asset-id="asset-v1" data-xinge-node-id="node-v1"/);
   assert.match(html, /object-fit:contain/);
+  // Placement is left/top/width/height alone: Studio refuses a clip
+  // style carrying position (or inset/margin/transform/…) and marks
+  // the whole film unreadable.
+  assert.doesNotMatch(html, /<(?:video|img) [^>]*style="[^"]*\b(position|inset|right|bottom|margin|transform|translate|scale|z-index|visibility|display)\s*:/);
+  assert.match(html, /style="left:0;top:0;width:1080px;height:1920px;object-fit:contain"/);
   // Image follows the 2s retimed video and holds for its 3s duration.
   assert.match(html, /<img id="clip-still" src="assets\/002-[^"]+#t=0,3" at="2"/);
   // Audio keeps its explicit start, trim, volume and clip mute.
@@ -159,6 +164,18 @@ test("Timeline Film Export — film.html carries tracks, trims, speed, volume an
   assert.match(vtt, /^WEBVTT\n/);
   assert.match(vtt, /00:00:00\.250 --> 00:00:01\.750/);
   assert.match(vtt, /你好 &lt;世界&gt; &amp; --&gt; 漫剧/);
+});
+
+test("Timeline Film Export — a still carries no speed or sound attributes", () => {
+  setActiveLocale("zh-CN");
+  const timeline = sample();
+  const still = timeline.tracks[0]!.clips[1]!;
+  still.volume = 0.5;
+  still.muted = true;
+  const html = exportTimelineFilmHtml(timeline, "静帧");
+  const img = html.match(/<img [^>]*>/)?.[0] ?? "";
+  assert.ok(img, "img clip present");
+  assert.doesNotMatch(img, /\b(speed|volume|muted)\b/);
 });
 
 test("Timeline Film Export — package zip holds project, assets, manifest and report", async () => {

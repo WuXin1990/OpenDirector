@@ -207,7 +207,7 @@ export function buildSmokeFilmPackage(clipBytes) {
       '<body style="margin:0;background:#000;overflow:hidden">',
       '  <section title="smoke">',
       '    <video id="clip" src="assets/clip.mp4#t=0,1" at="0" title="clip"',
-      '      style="position:absolute;left:0;top:0;width:320px;height:180px;object-fit:contain"></video>',
+      '      style="left:0;top:0;width:320px;height:180px;object-fit:contain"></video>',
       '  </section>',
       '</body></html>',
       '',
@@ -451,10 +451,13 @@ export function createFilmStudio({
   // Smoke proof that a project actually opens: the film plugin's opened
   // hook must add a rev, or the UI reports "Studio did not return the
   // project." Health alone passed while that was broken.
-  async function verifyProjectOpen() {
-    const dir = smokeProjectDir();
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'film.html'), '<!doctype html><title>smoke</title>');
+  // Smoke proof that a project's film.html actually reads in Studio:
+  // /api/open answers a project id even for a film Studio judges
+  // unreadable (e.g. a clip style carrying position:absolute), so the
+  // opened hook's readback must carry a doc and no problems, not just
+  // a rev. The timeline landing check relied on the id alone and let
+  // an unreadable package through to the return step.
+  async function verifyProjectReadable(dir) {
     const opened = await openProject(dir);
     const id = opened.project?.id;
     if (!id) throw new Error(`Film studio open returned no project id: ${JSON.stringify(opened.project)}`);
@@ -464,6 +467,18 @@ export function createFilmStudio({
     if (!res.ok || typeof body?.rev !== 'string' || !body?.project) {
       throw new Error(`Film studio project read missing rev (status ${res.status}, keys ${body ? Object.keys(body).join(',') : 'none'})`);
     }
+    const problems = Array.isArray(body.problems) ? body.problems : [];
+    if (!body.doc || problems.length) {
+      throw new Error(`Film studio cannot read the film in ${dir}: ${problems.slice(0, 3).join(' | ') || 'no doc in project readback'}`);
+    }
+    return opened;
+  }
+
+  async function verifyProjectOpen() {
+    const dir = smokeProjectDir();
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'film.html'), '<!doctype html><title>smoke</title>');
+    await verifyProjectReadable(dir);
     return true;
   }
 
@@ -488,7 +503,7 @@ export function createFilmStudio({
       '<body style="margin:0;background:#000;overflow:hidden">',
       '  <section title="smoke">',
       '    <video id="clip" src="assets/clip.mp4#t=0,1" at="0" title="clip"',
-      '      style="position:absolute;left:0;top:0;width:320px;height:180px;object-fit:contain"></video>',
+      '      style="left:0;top:0;width:320px;height:180px;object-fit:contain"></video>',
       '  </section>',
       '</body></html>',
       '',
@@ -570,7 +585,7 @@ export function createFilmStudio({
     });
   }
 
-  return { status, ensureStarted, openProject, studioUrl, verifyProjectOpen,
+  return { status, ensureStarted, openProject, studioUrl, verifyProjectOpen, verifyProjectReadable,
     renderSampleFilm, smokeProjectDir, currentProject,
     exportsDir: join(dataDir, 'exports'), stop };
 }

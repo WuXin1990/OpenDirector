@@ -29,7 +29,7 @@ const server = createServer((req, res) => {
       if (path === home || path.startsWith(home + '/') || path.startsWith(home + '\\\\')) {
         return send(400, { error: 'Studio keeps its own files there' });
       }
-      send(200, { project: { id: 'smoke-id', path }, url: '/?key=' + key, pages: 1 });
+      send(200, { project: { id: path.includes('unreadable') ? 'unreadable-id' : 'smoke-id', path }, url: '/?key=' + key, pages: 1 });
     });
     return;
   }
@@ -42,7 +42,15 @@ const server = createServer((req, res) => {
   }
   if (req.url === '/api/projects/smoke-id') {
     if (req.headers['x-studio-key'] !== key) return send(401, { error: 'bad key' });
-    return send(200, { rev: 'rev-1', project: { id: 'smoke-id' } });
+    return send(200, { rev: 'rev-1', project: { id: 'smoke-id' },
+      doc: { stage: { w: 320, h: 180 }, tracks: [] }, problems: [] });
+  }
+  if (req.url === '/api/projects/unreadable-id') {
+    if (req.headers['x-studio-key'] !== key) return send(401, { error: 'bad key' });
+    // /api/open still answered an id; the opened readback is where an
+    // unreadable film shows up (doc null, problems listed).
+    return send(200, { rev: 'rev-2', project: { id: 'unreadable-id' },
+      doc: null, problems: ['film.html:7: <video id="clip">: position would move the clip'] });
   }
   send(404, {});
 });
@@ -178,6 +186,16 @@ test('verifyProjectOpen opens a real project beside the Studio home and reads it
   await studio.stop();
 });
 
+test('verifyProjectReadable rejects a film Studio judges unreadable', async t => {
+  const { root, runtimeDir, dataDir } = fakeRuntime(t);
+  const studio = createFilmStudio({ runtimeDir, dataDir });
+  t.after(() => studio.stop());
+  await assert.rejects(
+    studio.verifyProjectReadable(join(root, 'unreadable-project')),
+    /cannot read the film.*position would move the clip/);
+  await studio.stop();
+});
+
 test('renderSampleFilm runs the bundled CLI and requires a new MP4', async t => {
   const { root, runtimeDir, dataDir } = fakeRuntime(t);
   // Fake `openfilm film render`: writes exports/render.mp4 in the cwd,
@@ -203,6 +221,9 @@ writeFileSync(join(process.cwd(), 'exports', 'render.mp4'), 'rendered-bytes');
   assert.equal(rendered.relative, 'exports/render.mp4');
   assert.equal(rendered.byteSize, 'rendered-bytes'.length);
   assert.match(readFileSync(join(dir, 'film.html'), 'utf8'), /assets\/clip\.mp4#t=0,1/);
+  // Studio refuses a clip style carrying position; placement is
+  // left/top/width/height alone.
+  assert.doesNotMatch(readFileSync(join(dir, 'film.html'), 'utf8'), /position\s*:/);
   assert.equal(root.length > 0, true);
 });
 
@@ -214,6 +235,7 @@ test('smoke film package lands through the real bridge extractor', async t => {
     { title: 'smoke-timeline', zip: buildSmokeFilmPackage(Buffer.from('clip-bytes')) },
     { baseDir: join(root, 'film-projects') });
   assert.match(readFileSync(join(landed.path, 'film.html'), 'utf8'), /smoke-timeline/);
+  assert.doesNotMatch(readFileSync(join(landed.path, 'film.html'), 'utf8'), /position\s*:/);
   assert.equal(readFileSync(join(landed.path, 'assets', 'clip.mp4'), 'utf8'), 'clip-bytes');
   const manifest = JSON.parse(readFileSync(join(landed.path, 'xinge-project.json'), 'utf8'));
   assert.equal(manifest.format, 'xinge-bridge');
