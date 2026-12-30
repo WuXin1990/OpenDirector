@@ -386,12 +386,14 @@ ipcMain.on('desktop:film-return', event => {
   if (event.sender === filmBarView?.webContents) returnFilmFromBar();
 });
 ipcMain.on('desktop:film-returned-unready', event => {
-  if (!trusted(event)) return;
+  if (!trusted(event)) { log.write('Film return unready rejected (untrusted sender)\n'); return; }
   filmReturnRendererReady = false;
+  log.write('Film return renderer unready\n');
 });
 ipcMain.on('desktop:film-returned-ready', event => {
-  if (!trusted(event)) return;
+  if (!trusted(event)) { log.write('Film return ready rejected (untrusted sender)\n'); return; }
   filmReturnRendererReady = true;
+  log.write('Film return renderer ready\n');
   const current = liveWindow();
   if (!current) return;
   for (const payload of pendingFilmReturns.splice(0)) {
@@ -1038,22 +1040,81 @@ async function smokeFilmStudio(basic) {
       // returning from the home screen queues forever (run24). Walk
       // the user's real path — open a project first (real mouse on
       // the home project card when on home), wait for the canvas
-      // listener and a saved/ready document, then return.
-      if (!filmReturnRendererReady) {
-        const point = await until(() => window.webContents.executeJavaScript(`(() => {
-          const el = document.querySelector('.od-home-project, .od-library-item button, .od-project-sidebar nav button');
-          if (!el) return null;
-          const r = el.getBoundingClientRect();
-          if (!r.width) return null;
-          const p = { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
-          return el.contains(document.elementFromPoint(p.x, p.y)) ? p : null;
-        })()`), 'No project card to open before film return', 30_000);
-        mouseClick(window.webContents, point);
+      // listener and a ready document, then return.
+      //
+      // Run25 sat here for the full timeout: the old code clicked the
+      // first element matching a combined selector exactly once —
+      // which can be a disabled card (home busy / canvas switching),
+      // the already-current sidebar project (a no-op reopen that
+      // never re-registers a mount-only listener), or a card whose
+      // click was swallowed — then waited blind. Now: only enabled,
+      // visible, non-current targets are clicked, a click that does
+      // not transition is retried like a user would (every 5s, final
+      // assertions unchanged), readiness means topbar + react-flow +
+      // workspace aria-busy=false (ready && !switching; the old
+      // save-status presence proved neither), and a timeout reports
+      // the page state and last click target instead of a bare line.
+      const canvasProbe = () => window.webContents.executeJavaScript(`(() => {
+        const workspace = document.querySelector('.cw-workspace');
+        return {
+          url: location.href,
+          topbar: !!document.querySelector('.cw-topbar'),
+          reactFlow: !!document.querySelector('.react-flow'),
+          ariaBusy: workspace?.getAttribute('aria-busy') ?? null,
+          sidebar: workspace?.dataset.desktopSidebar ?? null,
+          homeCards: document.querySelectorAll('.od-home-project').length,
+          homeEnabled: document.querySelectorAll('.od-home-project:not(:disabled)').length,
+          dialog: document.querySelector('dialog[open]')?.innerText?.slice(0, 200) ?? null,
+          bodyTail: document.body.innerText.slice(-400),
+        };
+      })()`);
+      let clickAttempts = 0;
+      let lastClickAt = 0;
+      let lastTarget = null;
+      try {
+        await until(async () => {
+          const state = await canvasProbe();
+          if (filmReturnRendererReady && state.topbar && state.reactFlow
+            && state.ariaBusy === 'false') return state;
+          if (Date.now() - lastClickAt < 5_000) return false;
+          const target = await window.webContents.executeJavaScript(`(() => {
+            const selectors = [
+              '.od-home-project:not(:disabled)',
+              '.od-library-item > button:first-child:not(:disabled)',
+              '.od-project-sidebar nav button.od-sidebar-project-select:not(:disabled):not([aria-current="page"])',
+            ];
+            for (const selector of selectors) {
+              const el = document.querySelector(selector);
+              if (!el) continue;
+              const r = el.getBoundingClientRect();
+              if (!r.width || !r.height) continue;
+              const p = { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+              if (p.x < 0 || p.y < 0 || p.x >= innerWidth || p.y >= innerHeight) {
+                el.scrollIntoView({ block: 'center' });
+                return null;
+              }
+              if (!el.contains(document.elementFromPoint(p.x, p.y))) continue;
+              return { ...p, selector, text: el.innerText?.trim().slice(0, 80) ?? '',
+                rect: { x: Math.round(r.x), y: Math.round(r.y),
+                  width: Math.round(r.width), height: Math.round(r.height) } };
+            }
+            return null;
+          })()`);
+          if (target) {
+            clickAttempts += 1;
+            lastClickAt = Date.now();
+            lastTarget = target;
+            mouseClick(window.webContents, target);
+          }
+          return false;
+        }, 'Canvas did not become ready for film return import', 60_000);
+      } catch (error) {
+        const state = await canvasProbe().catch(() => null);
+        throw new Error(`${error.message}; rendererReady=${filmReturnRendererReady}`
+          + ` clickAttempts=${clickAttempts} lastTarget=${JSON.stringify(lastTarget)}`
+          + ` state=${JSON.stringify(state)}`);
       }
-      await until(() => filmReturnRendererReady
-        && window.webContents.executeJavaScript(
-          "!!document.querySelector('.cw-topbar') && !!document.querySelector('.cw-save-status')"),
-        'Canvas did not become ready for film return import', 30_000);
+      receipt.filmReturnCanvasClicks = clickAttempts;
       queueReturnedFilm(link);
       const headers = { 'X-OpenDirector-Request': '1' };
       let seenAssets = [];

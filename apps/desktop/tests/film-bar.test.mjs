@@ -56,5 +56,27 @@ test('film return handshake revokes readiness and smoke opens a project first', 
   const smoke = main.slice(main.indexOf('prepareFilmReturn(landed.path)'));
   assert.ok(smoke.indexOf('od-home-project') < smoke.indexOf('queueReturnedFilm(link)'),
     'smoke opens a project before queueing the return');
-  assert.match(smoke, /until\(\(\) => filmReturnRendererReady/);
+  assert.match(smoke, /filmReturnRendererReady && state\.topbar/);
+});
+
+// Regression (run25): smoke clicked the first combined-selector match
+// once — possibly a disabled card or the already-current sidebar
+// project — then waited blind for a canvas that never became ready,
+// and the mount-only listener effect could not re-register after a
+// project switch. The effect must re-register on doc/ready changes,
+// smoke must click only enabled non-current targets (retrying a
+// swallowed click), judge readiness by aria-busy, and report page
+// state + last click target on timeout.
+test('film return smoke clicks enabled non-current project and reports state', () => {
+  const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
+  const main = readFileSync(join(src, 'main.mjs'), 'utf8');
+  const transfer = readFileSync(join(src, '..', '..', 'web', 'src', 'features',
+    'canvas', 'workspace', 'useWorkspaceTransfer.ts'), 'utf8');
+  assert.match(transfer, /onFilmReturned\?\.\(film => \{[\s\S]*?\}\), \[doc\.id, ready\]\)/);
+  const smoke = main.slice(main.indexOf('prepareFilmReturn(landed.path)'));
+  assert.match(smoke, /\.od-home-project:not\(:disabled\)/);
+  assert.match(smoke, /od-sidebar-project-select:not\(:disabled\):not\(\[aria-current="page"\]\)/);
+  assert.match(smoke, /state\.ariaBusy === 'false'/);
+  assert.match(smoke, /clickAttempts=\$\{clickAttempts\} lastTarget=/);
+  assert.match(main, /Film return renderer ready/);
 });

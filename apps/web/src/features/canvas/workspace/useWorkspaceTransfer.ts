@@ -1113,11 +1113,19 @@ export function useWorkspaceTransfer(rt: WorkspaceRuntime, readOnly: boolean) {
   };
   const handleReturnedFilmRef = useRef(handleReturnedFilm);
   handleReturnedFilmRef.current = handleReturnedFilm;
+  // Re-register on project/document-ready changes, not only on mount:
+  // the main process resets readiness on navigation start and revokes it
+  // on unmount, so a one-shot mount handshake can be lost while the
+  // canvas is open and a return then queues forever (run 25 smoke sat
+  // in an open canvas with rendererReady=false; clicking another
+  // project could not re-register a mount-only effect). Cleanup revokes
+  // first, then the new registration re-sends ready and flushes any
+  // queued return into this listener.
   useEffect(() => window.opendirectorDesktop?.onFilmReturned?.(film => {
     filmReturnChain.current = filmReturnChain.current
       .then(() => handleReturnedFilmRef.current(film))
       .catch(() => {});
-  }), []);
+  }), [doc.id, ready]);
   const pasteContent = async (
     snapshot: CanvasClipboardSnapshot,
     visit: PasteDestination,
