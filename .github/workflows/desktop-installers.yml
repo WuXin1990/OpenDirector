@@ -99,14 +99,14 @@ jobs:
             os: windows-latest
             arch: x64
             pack_script: pack:windows
-            artifact: desktop-windows
+            artifact: 心哥导演台-windows
             unpacked: win-unpacked
             diagnostic: diagnostic-windows-unverified
           - job_name: windows-arm64
             os: windows-11-arm
             arch: arm64
             pack_script: pack:windows:arm64
-            artifact: desktop-windows-arm64
+            artifact: 心哥导演台-windows-arm64
             unpacked: win-arm64-unpacked
             diagnostic: diagnostic-windows-arm64-unverified
     runs-on: ${{ matrix.os }}
