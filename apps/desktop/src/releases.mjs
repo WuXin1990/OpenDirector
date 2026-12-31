@@ -9,10 +9,12 @@ const packageSuffixes = {
 // Folder-form (no-install) Windows package: the zip root IS the app folder
 // (心哥导演台.exe plus program files, never a data/ directory), so the
 // in-app updater can swap program files in place while data/ beside the
-// exe stays untouched. x64 keeps the short name fans already download.
+// exe stays untouched. Asset names are ASCII on purpose: GitHub strips
+// non-ASCII characters from Release asset names on upload (verified on the
+// v0.1.12 release), so a Chinese zip name would never match the client.
 const folderZipNames = {
-  windows: version => `心哥导演台-windows-v${version}.zip`,
-  "windows-arm64": version => `心哥导演台-windows-arm64-v${version}.zip`,
+  windows: version => `XinGeDirector-windows-v${version}.zip`,
+  "windows-arm64": version => `XinGeDirector-windows-arm64-v${version}.zip`,
 };
 
 export function compareVersions(a, b) {
@@ -61,9 +63,8 @@ export function folderPackage(release, system) {
   return { zip, checksum };
 }
 
-// Exact official download URL for an asset. GitHub percent-encodes the
-// Chinese zip name in browser_download_url, so compare against the encoded
-// form; anything else (other repo, query, fragment, http) is rejected.
+// Exact official download URL for an asset; anything else (other repo,
+// query, fragment, http) is rejected.
 export function assetUrl(release, asset) {
   return `${releasesUrl}/download/${release.tag_name}/${encodeURIComponent(asset.name)}`;
 }

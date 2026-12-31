@@ -75,7 +75,7 @@ function folderZip(version = "0.1.12") {
 }
 
 function releaseEntry({ version = "0.1.12", zip = folderZip(version), exe = true, checksum = true, patch = {} } = {}) {
-  const zipName = `心哥导演台-windows-v${version}.zip`;
+  const zipName = `XinGeDirector-windows-v${version}.zip`;
   const digest = createHash("sha256").update(zip).digest("hex");
   const checksumText = `${digest}  ${zipName}\n`;
   const assets = [];
@@ -111,7 +111,7 @@ test("folder package selection requires exact names, URLs, checksum and a newer 
   assert.equal(offer.compatible, "0.1.12");
   assert.equal(offer.package.version, "0.1.12");
   assert.equal(offer.package.zip.name, zipName);
-  assert.match(offer.package.zip.url, /%E5%BF%83/); // percent-encoded Chinese name
+  assert.equal(offer.package.zip.url, `https://github.com/WuXin1990/OpenDirector/releases/download/v0.1.12/${zipName}`);
   assert.equal(offer.download, entry.assets[0].browser_download_url); // manual fallback = legacy exe
 
   // No checksum sidecar: still notified via the legacy exe, never auto-installed.
@@ -138,7 +138,7 @@ test("folder package selection requires exact names, URLs, checksum and a newer 
   tampered.assets[1] = { ...tampered.assets[1], browser_download_url: "https://evil.example/pkg.zip" };
   assert.equal(selectRelease(cacheOf([tampered]), "0.1.11", "win32", "x64").package, null);
   const renamed = releaseEntry().entry;
-  renamed.assets[1] = { ...renamed.assets[1], name: "心哥导演台-windows-v0.1.99.zip" };
+  renamed.assets[1] = { ...renamed.assets[1], name: "XinGeDirector-windows-v0.1.99.zip" };
   assert.equal(selectRelease(cacheOf([renamed]), "0.1.11", "win32", "x64").package, null);
 });
 

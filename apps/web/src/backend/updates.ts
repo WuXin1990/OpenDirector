@@ -17,8 +17,8 @@ function target(snapshot: UpdateSnapshot | undefined, kind: string, version?: st
   if (suffix && snapshot.downloadUrl === `${releases}/download/v${version}/XinGeDirector-v${version}-${suffix}`) {
     return snapshot.downloadUrl;
   }
-  const zip = snapshot.platform === "Windows x64" ? `\u5fc3\u54e5\u5bfc\u6f14\u53f0-windows-v${version}.zip`
-    : snapshot.platform === "Windows arm64" ? `\u5fc3\u54e5\u5bfc\u6f14\u53f0-windows-arm64-v${version}.zip` : null;
+  const zip = snapshot.platform === "Windows x64" ? `XinGeDirector-windows-v${version}.zip`
+    : snapshot.platform === "Windows arm64" ? `XinGeDirector-windows-arm64-v${version}.zip` : null;
   if (zip && snapshot.downloadUrl === `${releases}/download/v${version}/${encodeURIComponent(zip)}`) {
     return snapshot.downloadUrl;
   }
