@@ -300,6 +300,11 @@ jobs:
       # beside the exe), not an NSIS installer.
       - name: Build release assets (folder zip, legacy exe, checksums)
         if: inputs.release-tag != ''
+        env:
+          # zip name and exe name are Chinese: never let a GBK console codepage
+          # touch Python's argv/stdout (UnicodeEncodeError on the runner)
+          PYTHONUTF8: '1'
+          PYTHONIOENCODING: utf-8
         run: |
           $unpackedDir = "apps/desktop/build/${{ matrix.unpacked }}"
           if (Test-Path (Join-Path $unpackedDir 'data')) { throw 'Folder package must not contain data/' }
@@ -329,15 +334,20 @@ jobs:
               assert '心哥导演台.exe' in names, 'exe must sit at the zip root'
               assert not any(n.split('/')[0].lower() == 'data' for n in names)
               assert not any('\\' in n for n in names), 'entries must use forward slashes'
-          print(f'{target}: {len(names)} entries')
+          print(f'folder zip ok: {len(names)} entries')
           '@ | Set-Content -LiteralPath $zipScript -Encoding UTF8
           python $zipScript $unpackedDir "release-assets/$zipName"
           if ($LASTEXITCODE -ne 0) { throw 'Folder zip creation failed' }
           $legacyName = "XinGeDirector-v$env:DESKTOP_VERSION-win-${{ matrix.arch }}-unsigned.exe"
-          Copy-Item "apps/desktop/build/XinGeDirector-v$env:DESKTOP_VERSION-win-${{ matrix.arch }}-portable.exe" "release-assets/$legacyName"
+          $legacySource = "apps/desktop/build/XinGeDirector-v$env:DESKTOP_VERSION-win-${{ matrix.arch }}-portable.exe"
+          if (-not (Test-Path -LiteralPath $legacySource)) {
+            Get-ChildItem apps/desktop/build -Filter '*.exe' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+            throw "legacy portable exe not found at $legacySource"
+          }
+          Copy-Item -LiteralPath $legacySource -Destination "release-assets/$legacyName"
           foreach ($asset in @($zipName, $legacyName)) {
             $hash = (Get-FileHash "release-assets/$asset" -Algorithm SHA256).Hash.ToLowerInvariant()
-            [IO.File]::WriteAllText((Join-Path (Get-Location) "release-assets/$asset.sha256"), "$hash  $asset`n")
+            [IO.File]::WriteAllText((Join-Path (Get-Location) "release-assets/$asset.sha256"), "$hash  $asset`n", [Text.UTF8Encoding]::new($false))
           }
           Get-ChildItem release-assets | Select-Object Name, Length
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
