@@ -8,6 +8,10 @@ on:
         description: Existing release tag. Omit to test the caller's commit.
         type: string
         default: ''
+      include-macos:
+        description: Build the macOS DMG too. The Windows release passes 'false' so a missing macOS runner can never block it.
+        type: string
+        default: 'true'
 
 permissions:
   contents: read
@@ -17,6 +21,7 @@ env:
 
 jobs:
   macos:
+    if: inputs.include-macos != 'false'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -128,6 +133,11 @@ jobs:
           }
           if (($env:RELEASE_TAG -and $env:RELEASE_TAG -cnotmatch $tagPattern) -or (node -p process.arch) -ne '${{ matrix.arch }}') {
             throw 'Expected a matching release tag and Windows ${{ matrix.arch }}'
+          }
+          $rootVersion = node -p 'require("./package.json").version'
+          $pyVersion = (Select-String -Path pyproject.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          if ($rootVersion -ne $version -or $pyVersion -ne $version) {
+            throw "Version files disagree: desktop=$version root=$rootVersion pyproject=$pyVersion"
           }
           "DESKTOP_VERSION=$version" >> $env:GITHUB_ENV
       - name: Prepare build tools
@@ -282,6 +292,56 @@ jobs:
       # installer form (/S /D= silent install, registered install). The
       # portable exe is the shipping form now: no installation, data beside
       # the exe, covered by the smoke step above.
+      # Release assets: folder-form zip (root IS the app folder, no data/,
+      # no nested folder) + SHA-256 for in-app auto-update, plus the legacy
+      # XinGeDirector-v<version>-win-<arch>-unsigned.exe name old versions
+      # recognize for the update reminder / manual download. That exe is
+      # the unsigned single-file portable build (no installation, data
+      # beside the exe), not an NSIS installer.
+      - name: Build release assets (folder zip, legacy exe, checksums)
+        if: inputs.release-tag != ''
+        run: |
+          $unpackedDir = "apps/desktop/build/${{ matrix.unpacked }}"
+          if (Test-Path (Join-Path $unpackedDir 'data')) { throw 'Folder package must not contain data/' }
+          if (-not (Test-Path (Join-Path $unpackedDir '心哥导演台.exe'))) { throw 'Folder package exe missing' }
+          New-Item -ItemType Directory -Path release-assets -Force | Out-Null
+          $zipName = if ('${{ matrix.arch }}' -eq 'x64') { "心哥导演台-windows-v$env:DESKTOP_VERSION.zip" } else { "心哥导演台-windows-${{ matrix.arch }}-v$env:DESKTOP_VERSION.zip" }
+          $zipScript = Join-Path $env:RUNNER_TEMP 'make-folder-zip.py'
+          @'
+          import os, sys, zipfile
+          source, target = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+              for root, dirs, files in os.walk(source):
+                  dirs.sort()
+                  for name in sorted(files):
+                      full = os.path.join(root, name)
+                      arc = os.path.relpath(full, source).replace(os.sep, '/')
+                      if arc.split('/')[0].lower() == 'data':
+                          raise SystemExit('data/ must not be packaged')
+                      archive.write(full, arc)
+          with zipfile.ZipFile(target) as archive:
+              names = archive.namelist()
+              assert '心哥导演台.exe' in names, 'exe must sit at the zip root'
+              assert not any(n.split('/')[0].lower() == 'data' for n in names)
+              assert not any('\\' in n for n in names), 'entries must use forward slashes'
+          print(f'{target}: {len(names)} entries')
+          '@ | Set-Content -LiteralPath $zipScript -Encoding UTF8
+          python $zipScript $unpackedDir "release-assets/$zipName"
+          if ($LASTEXITCODE -ne 0) { throw 'Folder zip creation failed' }
+          $legacyName = "XinGeDirector-v$env:DESKTOP_VERSION-win-${{ matrix.arch }}-unsigned.exe"
+          Copy-Item "apps/desktop/build/XinGeDirector-v$env:DESKTOP_VERSION-win-${{ matrix.arch }}-portable.exe" "release-assets/$legacyName"
+          foreach ($asset in @($zipName, $legacyName)) {
+            $hash = (Get-FileHash "release-assets/$asset" -Algorithm SHA256).Hash.ToLowerInvariant()
+            [IO.File]::WriteAllText((Join-Path (Get-Location) "release-assets/$asset.sha256"), "$hash  $asset`n")
+          }
+          Get-ChildItem release-assets | Select-Object Name, Length
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.release-tag != ''
+        with:
+          name: ${{ matrix.artifact }}-release
+          path: release-assets/
+          compression-level: 0
+          if-no-files-found: error
       # Main download: folder contents at the zip root. Extract once and
       # the result IS the software folder (心哥导演台.exe inside).
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
