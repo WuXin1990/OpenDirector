@@ -308,7 +308,7 @@ jobs:
           $zipName = if ('${{ matrix.arch }}' -eq 'x64') { "心哥导演台-windows-v$env:DESKTOP_VERSION.zip" } else { "心哥导演台-windows-${{ matrix.arch }}-v$env:DESKTOP_VERSION.zip" }
           $zipScript = Join-Path $env:RUNNER_TEMP 'make-folder-zip.py'
           @'
-          import os, sys, zipfile
+          import os, shutil, sys, time, zipfile
           source, target = sys.argv[1], sys.argv[2]
           with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
               for root, dirs, files in os.walk(source):
@@ -318,7 +318,12 @@ jobs:
                       arc = os.path.relpath(full, source).replace(os.sep, '/')
                       if arc.split('/')[0].lower() == 'data':
                           raise SystemExit('data/ must not be packaged')
-                      archive.write(full, arc)
+                      stamp = max(time.localtime(os.path.getmtime(full))[:6], (1980, 1, 1, 0, 0, 0))
+                      info = zipfile.ZipInfo(arc, date_time=stamp)
+                      info.compress_type = zipfile.ZIP_DEFLATED
+                      info.external_attr = 0o644 << 16
+                      with open('\\\\?\\' + os.path.abspath(full), 'rb') as fh, archive.open(info, 'w') as out:
+                          shutil.copyfileobj(fh, out, 1024 * 1024)
           with zipfile.ZipFile(target) as archive:
               names = archive.namelist()
               assert '心哥导演台.exe' in names, 'exe must sit at the zip root'
