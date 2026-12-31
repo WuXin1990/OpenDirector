@@ -47,6 +47,14 @@ export interface UpdateSnapshot {
   canAutomate: boolean;
   badge: boolean;
   skipped: string | null;
+  /** Windows folder form only: one-click in-app update is available. */
+  canInstall?: boolean;
+  install?: {
+    phase: "idle" | "downloading" | "verifying" | "extracting" | "ready" | "restarting" | "failed";
+    progress: number | null;
+    error: "download" | "checksum" | "extract" | "storage" | "invalid" | "unsupported" | null;
+    version: string | null;
+  };
 }
 
 export interface DesktopUpdates {
@@ -54,6 +62,7 @@ export interface DesktopUpdates {
   check(): Promise<UpdateSnapshot>;
   setAutomatic(enabled: boolean): Promise<UpdateSnapshot>;
   skip(version: string): Promise<UpdateSnapshot>;
+  install(version: string): Promise<UpdateSnapshot>;
   open(kind: "release" | "download", version: string): Promise<boolean>;
   open(kind: "releases"): Promise<boolean>;
   subscribe(listener: (snapshot: UpdateSnapshot) => void): () => void;

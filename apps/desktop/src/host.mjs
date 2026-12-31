@@ -15,7 +15,7 @@ export const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('inspection'), requestId: z.number().int().positive(),
     agents: z.number().int().nonnegative(), generations: z.number().int().nonnegative(), tools: z.number().int().nonnegative() }),
   z.object({ type: z.literal('updates'), requestId: z.number().int().positive(),
-    action: z.enum(['snapshot', 'check', 'automatic', 'skip']), value: z.union([z.boolean(), z.string().max(64), z.null()]) }),
+    action: z.enum(['snapshot', 'check', 'automatic', 'skip', 'install']), value: z.union([z.boolean(), z.string().max(64), z.null()]) }),
   z.object({ type: z.literal('shutdown-complete') }),
 ]);
 
@@ -102,7 +102,12 @@ export class Host {
   }
 
   async #replyUpdates(updates, { action, value, requestId }) {
-    const snapshot = await (action === 'automatic' ? updates.setAutomatic(value) : updates[action](value));
+    // Install downloads hundreds of megabytes; the control reply must not
+    // wait for it (the Host times out in seconds). Progress reaches the UI
+    // through snapshot polling / the updates:changed IPC channel.
+    if (action === 'install') void updates.install(value).catch(() => {});
+    const snapshot = await (action === 'automatic' ? updates.setAutomatic(value)
+      : action === 'install' ? updates.snapshot() : updates[action](value));
     if (this.stopping || !this.child.stdin.writable) return;
     const { latest, compatible } = snapshot;
     const reply = {

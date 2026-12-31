@@ -485,6 +485,13 @@
 .cw-update-notes strong {
   font-size: inherit;
 }
+.cw-update-install-status {
+  display: grid;
+  gap: 6px;
+}
+.cw-update-install-status progress {
+  width: 100%;
+}
 .cw-update-actions button {
   max-width: 100%;
 }

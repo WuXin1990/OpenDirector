@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { compareVersions, installer, officialRepository, releasesUrl, stableReleases, stableTag } from './releases.mjs';
+import { assetUrl, compareVersions, folderPackage, installer, officialRepository, releasesUrl, stableReleases, stableTag } from './releases.mjs';
 
 const entries = z.array(z.object({
   tag_name: z.string(),
@@ -40,19 +40,33 @@ export function selectRelease(cache, current, platform, arch) {
   }[`${platform}-${arch}`];
   const latest = first.tag_name.slice(1);
   const result = {
-    latest, compatible: null, notes: '', download: null, release: first.html_url,
+    latest, compatible: null, notes: '', download: null, release: first.html_url, package: null,
     status: compareVersions(latest, current) > 0 ? 'pending' : 'current',
   };
   if (!system) return result;
   for (const release of releases) {
-    const asset = installer(release, system);
-    if (!asset) continue;
-    if (asset.browser_download_url !== `${releasesUrl}/download/${release.tag_name}/${asset.name}`) continue;
+    // Legacy single-file exe keeps old versions notified and gives every
+    // version a manual-download fallback; the folder zip + .sha256 pair
+    // enables in-app auto-update. Either qualifies the release, but asset
+    // names and download URLs must match the official convention exactly.
+    let asset = installer(release, system);
+    if (asset && asset.browser_download_url !== assetUrl(release, asset)) asset = null;
+    let folder = folderPackage(release, system);
+    if (folder && (folder.zip.browser_download_url !== assetUrl(release, folder.zip) ||
+        folder.checksum.browser_download_url !== assetUrl(release, folder.checksum))) folder = null;
+    if (!asset && !folder) continue;
     result.compatible = release.tag_name.slice(1);
     if (compareVersions(result.compatible, current) > 0) {
       result.status = 'available';
-      result.download = asset.browser_download_url;
+      result.download = asset?.browser_download_url ?? folder.zip.browser_download_url;
       result.notes = release.body ?? '';
+      if (folder) {
+        result.package = {
+          version: result.compatible,
+          zip: { name: folder.zip.name, size: folder.zip.size, url: folder.zip.browser_download_url },
+          checksum: { name: folder.checksum.name, size: folder.checksum.size, url: folder.checksum.browser_download_url },
+        };
+      }
     }
     break;
   }

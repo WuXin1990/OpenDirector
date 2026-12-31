@@ -338,6 +338,10 @@ export const models = {
   "models.service.officialSummary":
     "Text-to-video / first-last frame / multimodal references",
   "models.protocolOption.runninghub": "RunningHub standard model API",
+  "models.service.xingeapiGetKey": "Register / get an API key",
+  "models.service.xingeapiStepRegister": "Register and sign in to XinGe API",
+  "models.service.xingeapiStepCreate": "Create a key on the API Keys page and top up",
+  "models.service.xingeapiStepPaste": "Paste the key here, then fetch models",
   "models.service.runninghubKeyNote": "Use an Enterprise Shared API key. Consumer and Enterprise Dedicated keys are unsupported.",
   "models.service.bailianGetKey": "Get a Model Studio API key ({region})",
   "models.service.runninghubGetKey": "Get a RunningHub API key",

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('opendirectorDesktop', {
     check: () => ipcRenderer.invoke('updates:check'),
     setAutomatic: value => ipcRenderer.invoke('updates:automatic', value),
     skip: version => ipcRenderer.invoke('updates:skip', version),
+    install: version => ipcRenderer.invoke('updates:install', version),
     open: (kind, version) => ipcRenderer.invoke('updates:open', kind, version),
     subscribe: callback => listen('updates:changed', callback),
     onMenu: callback => listen('updates:menu', callback),

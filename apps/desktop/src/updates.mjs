@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { compareVersions, releasesUrl, stableTag } from './releases.mjs';
 import { fetchReleases, selectRelease } from './update-feed.mjs';
+import { prepareInstall } from './update-install.mjs';
 
 const hour = 3_600_000;
 const preferences = z.object({
@@ -62,13 +63,21 @@ async function save(path, data) {
 
 export function createUpdates({
   directory, current, packaged, notify, log, platform = process.platform, arch = process.arch,
+  // Folder-form auto-update wiring (Windows only): appDir is the folder the
+  // exe lives in, directory is its data/ folder, restart(plan) records the
+  // plan and starts the normal quit flow; the independent updater is only
+  // launched once quitting is confirmed, so cancelling the quit dialog
+  // cannot leave an updater waiting to swap files on a later exit.
+  install: installConfig = null, fetchImpl = fetch,
 }) {
   const settingsPath = join(directory, 'update-preferences.json');
   const cachePath = join(directory, 'update-cache.json');
   const system = { darwin: 'macOS', win32: 'Windows' }[platform] ?? platform;
   let prefs = { automatic: packaged, skipped: null };
   let checks = { lastSuccess: null, cache: null, failure: null };
-  let offer = { status: 'idle', latest: null, compatible: null, notes: '' };
+  let offer = { status: 'idle', latest: null, compatible: null, notes: '', package: null };
+  let installState = { phase: 'idle', progress: null, error: null, version: null };
+  let installing;
   let preferenceError = false;
   let cacheError = false;
   let saving = Promise.resolve();
@@ -99,6 +108,10 @@ export function createUpdates({
   }
   const ready = load();
 
+  const canInstall = () => Boolean(packaged && platform === 'win32' && installConfig?.appDir &&
+    installConfig?.exeName && installConfig?.restart &&
+    offer.status === 'available' && offer.package);
+
   function state() {
     const { status, latest, compatible, notes } = offer;
     const { lastSuccess, failure } = checks;
@@ -108,7 +121,14 @@ export function createUpdates({
       badge: status === 'available' && compatible !== prefs.skipped, skipped: prefs.skipped,
       error: preferenceError || cacheError ? 'storage' : failure?.code ?? null,
       retryAt: failure?.retryAt ?? null,
+      canInstall: canInstall(),
+      install: { ...installState },
     };
+  }
+
+  function setInstall(patch) {
+    installState = { ...installState, ...patch };
+    notify(state());
   }
 
   async function change(patch) {
@@ -204,6 +224,50 @@ export function createUpdates({
       await ready;
       if (offer.status !== 'available' || version !== offer.compatible) return state();
       return change({ skipped: version });
+    },
+    // One-click update: download + SHA-256 verify + extract into
+    // data/update/, then ask the shell to restart through the independent
+    // updater. Any failure leaves the running version untouched and keeps
+    // the manual download target available.
+    async install(version) {
+      await ready;
+      if (installing) return installing;
+      if (!canInstall() || version !== offer.compatible || version !== offer.package.version) {
+        setInstall({ phase: 'failed', progress: null, error: 'unsupported', version: version ?? null });
+        return state();
+      }
+      const pkg = offer.package;
+      installing = (async () => {
+        setInstall({ phase: 'downloading', progress: 0, error: null, version: pkg.version });
+        try {
+          const plan = await prepareInstall({
+            package: pkg, dataDir: directory, appDir: installConfig.appDir,
+            exeName: installConfig.exeName, fetchImpl,
+            onPhase: (phase, progress) => setInstall({ phase, progress }),
+          });
+          setInstall({ phase: 'restarting', progress: 100, error: null });
+          await installConfig.restart(plan);
+        } catch (error) {
+          const code = ['download', 'checksum', 'extract', 'storage', 'invalid'].includes(error.code)
+            ? error.code : 'storage';
+          log('Update install failed: ' + code + ' ' + error.message);
+          setInstall({ phase: 'failed', progress: null, error: code });
+        } finally {
+          installing = null;
+        }
+        return state();
+      })();
+      return installing;
+    },
+    // The user cancelled quitting after the package was prepared; the
+    // staged package stays ready for another attempt without re-download.
+    restartCancelled() {
+      if (installState.phase === 'restarting') setInstall({ phase: 'ready', progress: 100 });
+    },
+    restartFailed() {
+      if (installState.phase === 'restarting') {
+        setInstall({ phase: 'failed', progress: null, error: 'storage' });
+      }
     },
     target(kind, version) {
       if (kind === 'releases') return releasesUrl;

@@ -166,8 +166,33 @@ export function UpdatePanel({ onClose }: {
           ) : t("updates.noNotes")}
         </div>
       </div>
+      {snapshot.canInstall && <p>{t("updates.installHint")}</p>}
+      {snapshot.install && snapshot.install.phase !== "idle" && (
+        <div role="status" className="cw-update-install-status">
+          {snapshot.install.phase === "downloading" &&
+            t("updates.installDownloading", { progress: snapshot.install.progress ?? 0 })}
+          {snapshot.install.phase === "verifying" && t("updates.installVerifying")}
+          {snapshot.install.phase === "extracting" &&
+            t("updates.installExtracting", { progress: snapshot.install.progress ?? 0 })}
+          {snapshot.install.phase === "ready" && t("updates.installReady")}
+          {snapshot.install.phase === "restarting" && t("updates.installRestarting")}
+          {snapshot.install.phase === "failed" && snapshot.install.error &&
+            t(`updates.installFailed.${snapshot.install.error}`)}
+          {(snapshot.install.phase === "downloading" || snapshot.install.phase === "extracting") &&
+            snapshot.install.progress !== null && (
+              <progress max={100} value={snapshot.install.progress} />
+            )}
+        </div>
+      )}
       <div className="cw-update-actions">
-        {desktop && (!snapshot.installation || snapshot.downloadUrl) && <button className="cw-settings-button cw-settings-button-primary cw-update-download"
+        {snapshot.canInstall && <button className="cw-settings-button cw-settings-button-primary cw-update-install"
+          disabled={["downloading", "verifying", "extracting", "restarting"].includes(snapshot.install?.phase ?? "")}
+          onClick={() => void act(updates.install(offer))}>
+          {t("updates.install", { version: offer })}<CanvasIcon name="arrowUp" size={14} />
+        </button>}
+        {desktop && (!snapshot.installation || snapshot.downloadUrl) && <button className={snapshot.canInstall
+            ? "cw-settings-button cw-update-download"
+            : "cw-settings-button cw-settings-button-primary cw-update-download"}
           onClick={() => void act(updates.open("download", offer))}>
           {t("updates.download", { version: offer })}<CanvasIcon name="arrowUpRight" size={14} />
         </button>}

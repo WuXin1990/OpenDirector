@@ -19,6 +19,10 @@ class Skip(BaseModel):
     version: str = Field(max_length=64, pattern=r"^[0-9]+[.][0-9]+[.][0-9]+$")
 
 
+class Install(Skip):
+    pass
+
+
 def update_routes(state_dir: Path, desktop_updates=None):
     ready = None
 
@@ -62,6 +66,10 @@ def update_routes(state_dir: Path, desktop_updates=None):
             return await service.set_automatic(value)
         if action == "skip":
             return await service.skip(value)
+        if action == "install":
+            # Only the desktop shell can swap its own program files; a
+            # server/source installation keeps the manual upgrade path.
+            raise HTTPException(status_code=409, detail="updates_install_unsupported")
         return await service.check()
 
     @router.get("")
@@ -79,5 +87,9 @@ def update_routes(state_dir: Path, desktop_updates=None):
     @router.post("/skip")
     async def skip(settings: Skip):
         return await request("skip", settings.version)
+
+    @router.post("/install")
+    async def install(settings: Install):
+        return await request("install", settings.version)
 
     return router

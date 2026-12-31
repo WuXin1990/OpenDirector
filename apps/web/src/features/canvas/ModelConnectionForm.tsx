@@ -12,6 +12,7 @@ import type { ModelConfig, ModelKind, ServiceModelConfig } from "../../backend/r
 import { useT } from "../../i18n/I18nProvider";
 import type { MessageKey } from "../../i18n/types";
 import { CanvasIcon } from "./CanvasIcon";
+import { XinGeApiKeyHelp } from "../providers/XinGeApiKeyHelp";
 import { PROTOCOL_OPTIONS, protocolLabel } from "./modelProtocols";
 import {
   PROVIDER_PRESETS,
@@ -1019,6 +1020,7 @@ export function ModelConnectionForm({
               {showKey ? t("models.service.hide") : t("models.service.show")}
             </button>
           </div>
+          <XinGeApiKeyHelp url={currentUrl} authMode={currentAuthMode} />
         </fieldset>
         {modalityFieldset}
         {feedbackBlock}

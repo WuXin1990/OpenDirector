@@ -376,7 +376,7 @@ test('304 on the first page does not mask a later installer or reuse the old run
   const cache = await read(JSON.parse(JSON.stringify(initial)));
   assert.deepEqual(mac(cache), {
     latest: '0.1.8', compatible: '0.1.7', release: both.html_url, status: 'available',
-    notes: 'Mac', download: previous.assets[0].browser_download_url,
+    notes: 'Mac', download: previous.assets[0].browser_download_url, package: null,
   });
   const win = selectRelease(cache, '0.1.5', 'win32', 'x64');
   assert.equal(win.download, both.assets[2].browser_download_url);

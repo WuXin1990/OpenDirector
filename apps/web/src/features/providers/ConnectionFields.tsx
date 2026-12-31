@@ -6,6 +6,7 @@ import { tNow } from "../../i18n/messages.ts";
 import type { MessageKey } from "../../i18n/types";
 import { bailianBaseUrl, bailianCanonicalBase, bailianCanonicalRegion, bailianCompatibleUrl, bailianWorkspace, connectionUrlsMatch, isBailianProtocol, isBailianUrl, type BailianRegion } from "../canvas/bailianWorkspace";
 import { CanvasIcon } from "../canvas/CanvasIcon";
+import { XinGeApiKeyHelp } from "./XinGeApiKeyHelp";
 
 export { reusableServices } from "./providerPresets";
 
@@ -296,6 +297,7 @@ export function ConnectionFields(props: InlineFields | EditorFields) {
               {t("models.connection.apiKey")}
               {keyInput}
             </label>
+            <XinGeApiKeyHelp url={connection.url} />
           </>
         )}
       </>
@@ -440,6 +442,7 @@ export function ConnectionFields(props: InlineFields | EditorFields) {
             {showKey ? t("models.service.hide") : t("models.service.show")}
           </button>
         </div>
+        <XinGeApiKeyHelp url={props.value.url} authMode={props.value.authMode} />
         {keyRegion && (
           <p className="cw-model-note" id={fieldId + "-key-note"}>
             <a

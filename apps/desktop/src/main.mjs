@@ -3,13 +3,14 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerMonitor, protocol,
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { join, dirname, extname } from 'node:path';
+import { join, dirname, basename, extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { migrationWizard } from './migration-wizard.mjs';
 import { migrationMessages } from './migration-locale.mjs';
 import { createUpdates } from './updates.mjs';
+import { launchUpdater } from './update-install.mjs';
 import { Host, ownedURL, proxyRequest, videoPlayback } from './host.mjs';
 import { resolveHostEnv } from './environment.mjs';
 import { messages, localeFor } from './locale.mjs';
@@ -106,12 +107,28 @@ catch (error) {
 try { migrationDeferred = readFileSync(deferredMigration, 'utf8') === 'true'; }
 catch (error) { if (error.code !== 'ENOENT') log.write('Legacy migration preference could not be read\n'); }
 
+// Auto-update only for the Windows folder form: the exe itself sits in the
+// app folder with data/ beside it, so program files can be swapped in
+// place. The single-file portable form (wrapper variables set, inner exe in
+// a temp folder) and installed/dev forms keep the manual-download reminder.
+const folderForm = app.isPackaged && process.platform === 'win32' &&
+  resolvedData.source === 'execPath' && portableData && portableDir &&
+  dirname(process.execPath) === portableDir;
+let pendingUpdatePlan = null;
 const updates = createUpdates({
   directory: userData, packaged: app.isPackaged, current: app.getVersion(),
   log: message => log.write(`Updates: ${message}\n`),
   notify: snapshot => {
     if (window && !window.isDestroyed()) window.webContents.send('updates:changed', snapshot);
   },
+  install: folderForm ? {
+    appDir: portableDir,
+    exeName: basename(process.execPath),
+    // Record the plan and enter the normal quit flow (running-work dialog
+    // included). The updater process is launched from before-quit only
+    // after quitting is confirmed.
+    restart: plan => { pendingUpdatePlan = plan; app.quit(); },
+  } : null,
 });
 
 // 心哥成片台 returns a rendered film through xingedirector://return links.
@@ -331,6 +348,8 @@ ipcMain.handle('updates:automatic', (event, value) =>
   trusted(event) && typeof value === 'boolean' && updates.setAutomatic(value));
 ipcMain.handle('updates:skip', (event, version) =>
   trusted(event) && typeof version === 'string' && updates.skip(version));
+ipcMain.handle('updates:install', (event, version) =>
+  trusted(event) && typeof version === 'string' && updates.install(version));
 ipcMain.handle('updates:open', async (event, kind, version) => {
   if (!trusted(event) || !['download', 'release', 'releases'].includes(kind)) return false;
   const url = updates.target(kind, version);
@@ -918,7 +937,26 @@ app.on('before-quit', event => {
       if (exporting || state === null || state && (state.agents || state.generations || state.tools)) {
         const { response } = await dialog.showMessageBox({ type: 'warning', message: text().running,
           buttons: [text().cancel, text().quit], defaultId: 0, cancelId: 0 });
-        if (response !== 1) return;
+        if (response !== 1) {
+          // Update package stays staged; no updater was launched.
+          pendingUpdatePlan = null;
+          updates.restartCancelled();
+          return;
+        }
+      }
+      if (pendingUpdatePlan) {
+        const plan = pendingUpdatePlan;
+        pendingUpdatePlan = null;
+        try {
+          await launchUpdater(plan, { waitPid: process.pid });
+          log.write(`Update ${plan.version} prepared; independent updater launched, quitting to install\n`);
+        } catch (error) {
+          log.write(`Could not launch updater for ${plan.version}: ${error.message}\n`);
+          updates.restartFailed();
+          await dialog.showMessageBox({ type: 'error', title: text().app,
+            message: text().updateLaunchFailed, detail: plan.logPath, buttons: [text().close] });
+          return;
+        }
       }
       quitting = true;
       migration?.destroy();
