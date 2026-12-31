@@ -310,7 +310,7 @@ jobs:
           if (Test-Path (Join-Path $unpackedDir 'data')) { throw 'Folder package must not contain data/' }
           if (-not (Test-Path (Join-Path $unpackedDir '心哥导演台.exe'))) { throw 'Folder package exe missing' }
           New-Item -ItemType Directory -Path release-assets -Force | Out-Null
-          $zipName = if ('${{ matrix.arch }}' -eq 'x64') { "心哥导演台-windows-v$env:DESKTOP_VERSION.zip" } else { "心哥导演台-windows-${{ matrix.arch }}-v$env:DESKTOP_VERSION.zip" }
+          $zipName = if ('${{ matrix.arch }}' -eq 'x64') { "XinGeDirector-windows-v$env:DESKTOP_VERSION.zip" } else { "XinGeDirector-windows-${{ matrix.arch }}-v$env:DESKTOP_VERSION.zip" }
           $zipScript = Join-Path $env:RUNNER_TEMP 'make-folder-zip.py'
           @'
           import os, shutil, sys, time, zipfile

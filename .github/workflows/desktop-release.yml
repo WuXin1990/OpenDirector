@@ -2,8 +2,8 @@ name: XinGeDirector release
 
 # Formal Windows release, triggered by a version tag only (ordinary main
 # pushes never publish). Assets per architecture:
-#   心哥导演台-windows-v<version>.zip            folder form, in-app auto-update
-#   心哥导演台-windows-arm64-v<version>.zip      folder form (ARM64)
+#   XinGeDirector-windows-v<version>.zip            folder form, in-app auto-update
+#   XinGeDirector-windows-arm64-v<version>.zip      folder form (ARM64)
 #   XinGeDirector-v<version>-win-<arch>-unsigned.exe
 #       legacy name old versions recognize (unsigned single-file portable,
 #       no installation); keeps the update reminder + manual download working
@@ -78,10 +78,10 @@ jobs:
             "XinGeDirector-v$VERSION-win-arm64-unsigned.exe.sha256" \
             "XinGeDirector-v$VERSION-win-x64-unsigned.exe" \
             "XinGeDirector-v$VERSION-win-x64-unsigned.exe.sha256" \
-            "心哥导演台-windows-arm64-v$VERSION.zip" \
-            "心哥导演台-windows-arm64-v$VERSION.zip.sha256" \
-            "心哥导演台-windows-v$VERSION.zip" \
-            "心哥导演台-windows-v$VERSION.zip.sha256" | sort)
+            "XinGeDirector-windows-arm64-v$VERSION.zip" \
+            "XinGeDirector-windows-arm64-v$VERSION.zip.sha256" \
+            "XinGeDirector-windows-v$VERSION.zip" \
+            "XinGeDirector-windows-v$VERSION.zip.sha256" | sort)
           actual=$(ls -1 | sort)
           if [ "$actual" != "$expected" ]; then
             echo "::error::Release asset set mismatch"
@@ -93,8 +93,8 @@ jobs:
           python3 - "$VERSION" <<'PY'
           import sys, zipfile
           version = sys.argv[1]
-          for name in (f"心哥导演台-windows-v{version}.zip",
-                       f"心哥导演台-windows-arm64-v{version}.zip"):
+          for name in (f"XinGeDirector-windows-v{version}.zip",
+                       f"XinGeDirector-windows-arm64-v{version}.zip"):
               with zipfile.ZipFile(name) as archive:
                   names = archive.namelist()
               assert "心哥导演台.exe" in names, f"{name}: exe not at zip root"
@@ -111,7 +111,7 @@ jobs:
           notes=$(cat <<EOF
           ## 心哥导演台 v$VERSION
 
-          - 文件夹版（推荐）：下载 \`心哥导演台-windows-v$VERSION.zip\`，解压一次，双击里面的 \`心哥导演台.exe\` 即可，免安装，数据保存在 exe 旁的 \`data\` 文件夹。
+          - 文件夹版（推荐）：下载 \`XinGeDirector-windows-v$VERSION.zip\`，解压一次，双击里面的 \`心哥导演台.exe\` 即可，免安装，数据保存在 exe 旁的 \`data\` 文件夹。
           - 已在用文件夹版：软件内会提示新版，点「立即更新」自动下载、校验并重启完成更新，\`data\` 数据不会被动。
           - \`XinGeDirector-v$VERSION-win-x64-unsigned.exe\` 是单文件便携版（免安装），供旧版提醒与手动下载；ARM64 设备用带 arm64 的对应文件。
           - 软件未做代码签名，Windows 可能弹出安全提示；每个文件都附 .sha256 校验文件，软件内更新会自动校验。
