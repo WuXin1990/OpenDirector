@@ -58,8 +58,10 @@ if (process.platform === 'darwin') {
       rmSync(join(bin, name));
     }
   }
-  for (const name of ['avcodec-60.dll', 'avdevice-60.dll', 'avfilter-9.dll', 'avformat-60.dll',
-    'avutil-58.dll', 'postproc-57.dll', 'swresample-4.dll', 'swscale-7.dll', 'LICENSE.BtbN.txt']) {
+  const dllPattern = /^(av(codec|device|filter|format|util)|postproc|swresample|swscale)-\d+\.dll$/i;
+  const dlls = readdirSync(media).filter(name => dllPattern.test(name));
+  if (dlls.length === 0) throw new Error(`No FFmpeg DLLs found in ${media}; expected files matching ${dllPattern}`);
+  for (const name of [...dlls, 'LICENSE.BtbN.txt']) {
     copyFileSync(join(media, name), join(bin, name));
   }
 }
