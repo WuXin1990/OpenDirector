@@ -51,6 +51,7 @@ from opendirector_api.memory import memory_routes
 from opendirector_api.motion import motion_routes
 from opendirector_api.library import library_routes
 from opendirector_api.skills import skill_routes
+from opendirector_api.skill_center import skill_center_routes
 from opendirector_api.voices import voice_routes
 from opendirector.local_comfyui.models.h3_lite import H3LiteManager
 from opendirector.local_comfyui.image_runtime import H3ImageManager, MossManager, QwenImageManager
@@ -240,7 +241,7 @@ def _build_app(store, chat_provider, generation_provider, capability_probe, loca
                     finally:
                         await local_models.close()
 
-    app = FastAPI(title="OpenDirector Local API", version="0.1.16", lifespan=lifespan)
+    app = FastAPI(title="OpenDirector Local API", version="0.1.17", lifespan=lifespan)
     event_hub = ProjectEventHub()
     if desktop_media is not None:
         from opendirector.application.library.linked_imports import LinkedImports
@@ -260,6 +261,7 @@ def _build_app(store, chat_provider, generation_provider, capability_probe, loca
     app.include_router(motion_routes(motion_generation, projects=creation_projects))
     app.include_router(library_routes(creation_projects))
     app.include_router(skill_routes(creation_projects))
+    app.include_router(skill_center_routes(model_configs))
     app.include_router(voice_routes(creation_generation.voices))
     app.include_router(local_model_routes(local_models, engines, *images))
     app.include_router(example_routes)

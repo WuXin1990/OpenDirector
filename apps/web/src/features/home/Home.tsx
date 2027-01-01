@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../backend/api";
 import { conversation, conversationIsEmpty, saveChatDraft } from "../../backend/chat";
 import { draftOf } from "../../backend/chatDrafts";
@@ -13,6 +13,13 @@ import { useT, type Translate } from "../../i18n/I18nProvider";
 import { projectDisplayName } from "../canvas/projectDisplayName";
 import { needsFirstCanvasSetup } from "../providers/ModelSetup";
 import HomePage from "./HomePage";
+import { useBackendModels } from "../../backend/models";
+import { useTheme } from "../canvas/theme";
+import { SkillCenter } from "../skill-center/SkillCenter";
+
+const SettingsDialog = lazy(() =>
+  import("../canvas/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
+);
 
 type Creation = "idea" | "blank" | "text";
 export type HomeEntry = Creation | "existing" | "resume";
@@ -96,6 +103,10 @@ export default function Home({ onEnter }: { onEnter: (entry: HomeEntry) => void 
   const [reload, setReload] = useState(0);
   const [settledReload, setSettledReload] = useState<number>();
   const running = useRef(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [skillOpen, setSkillOpen] = useState(false);
+  const modelCatalog = useBackendModels("");
+  const theme = useTheme();
 
   useEffect(() => {
     let cancelled = false;
@@ -144,7 +155,8 @@ export default function Home({ onEnter }: { onEnter: (entry: HomeEntry) => void 
     }
   }
 
-  return <HomePage
+  return <>
+  <HomePage
     projects={catalog?.projects ?? []} unreadable={catalog?.unreadable ?? []}
     onRename={async (project, name) => {
       try {
@@ -172,5 +184,15 @@ export default function Home({ onEnter }: { onEnter: (entry: HomeEntry) => void 
       else if (pending) void enter(pending.kind, pending.id);
       else { setError(""); setReload(value => value + 1); }
     }}
-  />;
+    onSettings={() => setSettingsOpen(true)}
+    onSkillCenter={() => setSkillOpen(true)}
+  />
+  {settingsOpen && (
+    <Suspense fallback={null}>
+      <SettingsDialog catalog={modelCatalog} theme={theme} initialCategory="models"
+        onClose={() => setSettingsOpen(false)} />
+    </Suspense>
+  )}
+  {skillOpen && <SkillCenter onClose={() => setSkillOpen(false)} />}
+  </>;
 }

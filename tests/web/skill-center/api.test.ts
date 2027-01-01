@@ -85,3 +85,32 @@ test("locked suite and missing key map to guided error keys", async () => {
   assert.equal(errorMessageKey("api_balance_insufficient"), "skillCenter.error.balance");
   assert.equal(errorMessageKey("code_not_redeemable"), "skillCenter.error.codeInvalid");
 });
+
+import { filterSuites, runShortDramaLocal, suiteCategory } from "../../../apps/web/src/features/skill-center/api.ts";
+
+test("suite categories and search filter the catalog", () => {
+  const suites = [
+    { id: "base", name: "通用基础套", priceYuan: 0, free: true },
+    { id: "kdrama", name: "韩剧爽感整套", priceYuan: 99, free: false },
+    { id: "q", name: "喜剧夸张Q版整套", priceYuan: 99, free: false },
+    { id: "light", name: "质感光影整套", priceYuan: 99, free: false },
+  ];
+  assert.equal(suiteCategory(suites[1]), "real");
+  assert.equal(suiteCategory(suites[2]), "q");
+  assert.equal(suiteCategory(suites[3]), "light");
+  assert.deepEqual(filterSuites(suites, "free", "", [], false).map((s) => s.id), ["base"]);
+  assert.deepEqual(filterSuites(suites, "unlocked", "", ["kdrama"], false).map((s) => s.id), ["base", "kdrama"]);
+  assert.deepEqual(filterSuites(suites, "all", "光影", [], false).map((s) => s.id), ["light"]);
+});
+
+test("local run bridge omits api key when reusing saved settings key", async () => {
+  const { impl, calls } = fakeFetch(() => ({
+    status: 201,
+    body: { run: { id: "run_2", status: "succeeded", output: { stepOutputs: {} }, steps: [] } },
+  }));
+  await runShortDramaLocal("tok", { text: "灵感", suiteId: "base" }, impl);
+  assert.equal(calls[0].url, "/api/skill-center/run");
+  const body = JSON.parse(String(calls[0].init.body));
+  assert.equal(body.apiKey, undefined);
+  assert.equal(body.token, "tok");
+});

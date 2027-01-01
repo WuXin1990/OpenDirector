@@ -392,3 +392,30 @@ html[data-desktop-platform="win32"]:not([data-desktop-fullscreen]) .od-home-bar 
 @media (max-height: 770px) {
   .od-canvas-script-title { margin-block: 17px 8px; }
 }
+
+.od-home-side-footer {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 0 16px;
+}
+.od-home-side-footer .od-home-skill {
+  flex: 1;
+  justify-content: center;
+  border: 0;
+  background: linear-gradient(135deg, #e8b64c, #c98f2d);
+  color: #1c1503;
+  font-weight: 700;
+  cursor: pointer;
+}
+.od-home-side-footer .od-home-settings {
+  justify-content: center;
+  width: 38px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--home-muted);
+  cursor: pointer;
+}
+.od-home-side nav { flex: 1; min-height: 0; overflow-y: auto; }

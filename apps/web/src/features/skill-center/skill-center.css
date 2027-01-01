@@ -165,3 +165,37 @@
   font-weight: 700;
   cursor: pointer;
 }
+.cw-skill-center-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.cw-skill-center-categories { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; }
+.cw-skill-center-categories button { padding: 6px 12px; border-radius: 999px; font-size: 13px; }
+.cw-skill-center-categories button.is-active {
+  border-color: #e8b64c;
+  background: rgba(232, 182, 76, 0.16);
+  font-weight: 700;
+}
+.cw-skill-center-toolbar input[type="search"] { flex: 0 1 220px; }
+.cw-skill-center-grid { max-height: 320px; overflow-y: auto; padding-right: 4px; }
+.cw-skill-center-keybox {
+  border: 1px solid rgba(232, 182, 76, 0.35);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: rgba(232, 182, 76, 0.05);
+}
+.cw-skill-center-keybox .cw-skill-center-row + .cw-skill-center-row { margin-top: 8px; }
+.cw-skill-center-keyok { color: #a9e8c0; font-weight: 600; font-size: 13px; }
+.cw-skill-center select {
+  flex: 1 1 200px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  padding: 9px 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font: inherit;
+}
+.cw-skill-center-model-label { font-size: 13px; opacity: 0.85; }

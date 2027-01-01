@@ -323,3 +323,9 @@ html[data-desktop-platform="win32"] .cw-workspace[data-desktop-sidebar="closed"]
 html[data-desktop-platform="win32"] .cw-workspace[data-desktop-sidebar="closed"] .od-caption-actions { left: 12px; }
 html[data-desktop-platform="win32"] .od-project-sidebar { background-color: #272735; }
 html[data-desktop-platform="win32"][data-theme="light"] .od-project-sidebar { background-color: #f0f1f5; }
+
+/* Modal dialogs sit above drag regions; without this, Electron drag areas
+   (project sidebar / topbar) swallow clicks on dialog controls. */
+.cw-settings-dialog, .cw-settings-dialog *,
+.cw-skill-center-backdrop, .cw-skill-center-backdrop *,
+.cw-folder-picker, .cw-folder-picker * { -webkit-app-region: no-drag; }

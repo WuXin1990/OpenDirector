@@ -1,36 +1,74 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n/I18nProvider";
 import type { MessageKey } from "../../i18n/types";
 import {
   PIPELINE_STEP_NAMES,
+  SUITE_CATEGORIES,
   SkillCenterError,
   XINGE_API_KEYS_URL,
   errorMessageKey,
   fetchAnnouncements,
   fetchEntitlements,
+  fetchKeyStatus,
   fetchMe,
   fetchSuites,
+  filterSuites,
   isSuiteUnlocked,
   loadStoredApiKey,
   loadStoredToken,
   login,
   redeemCode,
   register,
-  runShortDrama,
+  runShortDramaLocal,
   storeApiKey,
   storeToken,
+  testApiKey,
   type RunResult,
   type SkillUser,
   type Suite,
+  type SuiteCategory,
 } from "./api";
 import "./skill-center.css";
 
 /**
- * XinGe Skill Center dialog: account, suite unlocks (single ¥99 / all ¥399),
- * redeem codes, the user's own XinGeAPI key, and the five-step short-drama
- * pipeline. Results can be copied, exported, or placed on the canvas as
- * text nodes through the host-provided callback.
+ * XinGe Skill Center dialog: account, suite catalog (search + categories),
+ * redeem codes, XinGeAPI key configuration, and the five-step short-drama
+ * pipeline. Text inputs are uncontrolled (refs) so typing never re-renders
+ * the dialog or the canvas behind it.
  */
+
+const SuiteGrid = memo(function SuiteGrid({ suites, entitlements, allUnlocked, selectedSuite, onSelect }: {
+  suites: Suite[];
+  entitlements: string[];
+  allUnlocked: boolean;
+  selectedSuite: string;
+  onSelect: (id: string) => void;
+}) {
+  const t = useT();
+  if (!suites.length) return <p className="cw-skill-center-hint">{t("skillCenter.noSuites")}</p>;
+  return (
+    <div className="cw-skill-center-grid">
+      {suites.map((suite) => {
+        const unlocked = isSuiteUnlocked(suite, entitlements, allUnlocked);
+        return (
+          <button key={suite.id} type="button"
+            className={`cw-skill-center-suite${suite.id === selectedSuite ? " is-selected" : ""}`}
+            aria-pressed={suite.id === selectedSuite}
+            onClick={() => onSelect(suite.id)}>
+            <span className="cw-skill-center-suite-name">{suite.name}</span>
+            <span className="cw-skill-center-suite-state">
+              {suite.free ? t("skillCenter.free")
+                : unlocked ? t("skillCenter.unlocked")
+                : t("skillCenter.locked", { price: suite.priceYuan })}
+              {suite.id === selectedSuite ? ` · ${t("skillCenter.selected")}` : ""}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+});
+
 export function SkillCenter({ onClose, onPlaceToCanvas }: {
   onClose: () => void;
   onPlaceToCanvas?: (title: string, text: string, index: number) => void;
@@ -38,24 +76,32 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
   const t = useT();
   const [token, setToken] = useState(loadStoredToken);
   const [user, setUser] = useState<SkillUser | null>(null);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [suites, setSuites] = useState<Suite[]>([]);
+  const [suitesLoaded, setSuitesLoaded] = useState(false);
   const [allPriceYuan, setAllPriceYuan] = useState(399);
   const [entitlements, setEntitlements] = useState<string[]>([]);
   const [allUnlocked, setAllUnlocked] = useState(false);
   const [selectedSuite, setSelectedSuite] = useState("base");
-  const [redeemInput, setRedeemInput] = useState("");
-  const [apiKey, setApiKey] = useState(loadStoredApiKey);
-  const [model, setModel] = useState("");
-  const [inputText, setInputText] = useState("");
+  const [category, setCategory] = useState<SuiteCategory>("all");
+  const [query, setQuery] = useState("");
   const [announcements, setAnnouncements] = useState<Array<{ title?: string; body?: string }>>([]);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [run, setRun] = useState<RunResult | null>(null);
   const [copiedStep, setCopiedStep] = useState("");
+  const [savedKey, setSavedKey] = useState<{ configured: boolean; models: string[] }>({ configured: false, models: [] });
+  const [keyModels, setKeyModels] = useState<string[]>([]);
+  const [keyTested, setKeyTested] = useState(false);
+  const [showKey, setShowKey] = useState(false);
+  const [useManualKey, setUseManualKey] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const redeemRef = useRef<HTMLInputElement>(null);
+  const apiKeyRef = useRef<HTMLInputElement>(null);
+  const modelRef = useRef<HTMLSelectElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const showError = useCallback((reason: unknown) => {
     if (reason instanceof SkillCenterError) {
@@ -83,13 +129,21 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
     let active = true;
     void (async () => {
       try {
-        const [catalog, notices] = await Promise.all([fetchSuites(), fetchAnnouncements().catch(() => [])]);
+        const [catalog, notices, keyStatus] = await Promise.all([
+          fetchSuites(),
+          fetchAnnouncements().catch(() => []),
+          fetchKeyStatus().catch(() => ({ configured: false, models: [] as string[] })),
+        ]);
         if (!active) return;
         setSuites(catalog.suites || []);
         setAllPriceYuan(catalog.allPriceYuan || 399);
         setAnnouncements(notices);
+        setSavedKey(keyStatus);
+        if (keyStatus.configured) setKeyModels(keyStatus.models);
       } catch (reason) {
         if (active) showError(reason);
+      } finally {
+        if (active) setSuitesLoaded(true);
       }
     })();
     return () => { active = false; };
@@ -123,13 +177,15 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
     setError("");
     setNotice("");
     try {
+      const email = (emailRef.current?.value || "").trim();
+      const password = passwordRef.current?.value || "";
       const result = mode === "login"
-        ? await login(email.trim(), password)
-        : await register(email.trim(), password);
+        ? await login(email, password)
+        : await register(email, password);
       storeToken(result.token);
       setToken(result.token);
       setUser(result.user);
-      setPassword("");
+      if (passwordRef.current) passwordRef.current.value = "";
     } catch (reason) {
       showError(reason);
     } finally {
@@ -147,12 +203,14 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
 
   const redeem = async () => {
     if (!token) { setError(t("skillCenter.error.loginRequired")); return; }
+    const code = (redeemRef.current?.value || "").trim();
+    if (!code) return;
     setBusy("redeem");
     setError("");
     setNotice("");
     try {
-      await redeemCode(token, redeemInput.trim());
-      setRedeemInput("");
+      await redeemCode(token, code);
+      if (redeemRef.current) redeemRef.current.value = "";
       await refreshEntitlements(token);
       setNotice(t("skillCenter.redeemSuccess"));
     } catch (reason) {
@@ -162,23 +220,58 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
     }
   };
 
+  const manualKey = () => (apiKeyRef.current?.value || "").trim();
+  const hasKey = savedKey.configured && !useManualKey ? true : Boolean(loadStoredApiKey());
+
+  const testKey = async () => {
+    setBusy("testKey");
+    setError("");
+    setNotice("");
+    setKeyTested(false);
+    try {
+      const key = useManualKey || !savedKey.configured ? manualKey() : "";
+      const result = await testApiKey(key);
+      setKeyModels(result.models);
+      setKeyTested(true);
+      if (key) storeApiKey(key);
+      setNotice(t("skillCenter.keyTestOk", { count: result.models.length }));
+    } catch (reason) {
+      showError(reason);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const clearKey = () => {
+    storeApiKey("");
+    if (apiKeyRef.current) apiKeyRef.current.value = "";
+    setKeyTested(false);
+    setNotice(t("skillCenter.keyCleared"));
+  };
+
   const selected = suites.find((suite) => suite.id === selectedSuite);
   const selectedUnlocked = selected ? isSuiteUnlocked(selected, entitlements, allUnlocked) : false;
+  const visibleSuites = useMemo(
+    () => filterSuites(suites, category, query, entitlements, allUnlocked),
+    [suites, category, query, entitlements, allUnlocked],
+  );
 
   const startRun = async () => {
     setError("");
     setNotice("");
     if (!token || !user) { setError(t("skillCenter.error.loginRequired")); return; }
     if (!selectedUnlocked) { setError(t("skillCenter.error.suiteLocked")); return; }
-    if (!apiKey.trim()) { setError(t("skillCenter.error.apiKeyRequired")); return; }
+    const key = useManualKey || !savedKey.configured ? manualKey() : "";
+    if (!savedKey.configured && !key) { setError(t("skillCenter.error.apiKeyRequired")); return; }
+    if (key) storeApiKey(key);
     setBusy("run");
     setRun({ id: "", status: "running", steps: [] });
     try {
-      const result = await runShortDrama(token, {
-        text: inputText,
+      const result = await runShortDramaLocal(token, {
+        text: inputRef.current?.value || "",
         suiteId: selectedSuite,
-        apiKey: apiKey.trim(),
-        model: model.trim() || undefined,
+        apiKey: key || undefined,
+        model: modelRef.current?.value || undefined,
       });
       setRun(result);
     } catch (reason) {
@@ -229,6 +322,8 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
     return "pending";
   };
 
+  const showManualKey = !savedKey.configured || useManualKey;
+
   return (
     <div className="cw-skill-center-backdrop" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
@@ -266,10 +361,10 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
             <>
               <p className="cw-skill-center-hint">{t("skillCenter.loginHint")}</p>
               <div className="cw-skill-center-row">
-                <input type="email" value={email} placeholder={t("skillCenter.email")}
-                  aria-label={t("skillCenter.email")} onChange={(event) => setEmail(event.target.value)} />
-                <input type="password" value={password} placeholder={t("skillCenter.password")}
-                  aria-label={t("skillCenter.password")} onChange={(event) => setPassword(event.target.value)} />
+                <input ref={emailRef} type="email" autoComplete="email" placeholder={t("skillCenter.email")}
+                  aria-label={t("skillCenter.email")} />
+                <input ref={passwordRef} type="password" autoComplete="current-password"
+                  placeholder={t("skillCenter.password")} aria-label={t("skillCenter.password")} />
                 <button type="button" disabled={Boolean(busy)} onClick={() => void authenticate("login")}>{t("skillCenter.login")}</button>
                 <button type="button" disabled={Boolean(busy)} onClick={() => void authenticate("register")}>{t("skillCenter.register")}</button>
               </div>
@@ -282,59 +377,84 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
           <p className="cw-skill-center-hint">
             {t("skillCenter.suitesHint", { single: 99, all: allPriceYuan })}
           </p>
-          {suites.length === 0
+          <div className="cw-skill-center-toolbar">
+            <div className="cw-skill-center-categories" role="group" aria-label={t("skillCenter.categories")}>
+              {SUITE_CATEGORIES.map((item) => (
+                <button key={item} type="button" aria-pressed={category === item}
+                  className={category === item ? "is-active" : ""}
+                  onClick={() => setCategory(item)}>
+                  {t(`skillCenter.category.${item}` as MessageKey)}
+                </button>
+              ))}
+            </div>
+            <input type="search" value={query} placeholder={t("skillCenter.searchSuites")}
+              aria-label={t("skillCenter.searchSuites")}
+              onChange={(event) => setQuery(event.target.value)} />
+          </div>
+          {!suitesLoaded
             ? <p className="cw-skill-center-hint">{t("skillCenter.loading")}</p>
             : (
-              <div className="cw-skill-center-grid">
-                {suites.map((suite) => {
-                  const unlocked = isSuiteUnlocked(suite, entitlements, allUnlocked);
-                  return (
-                    <button key={suite.id} type="button"
-                      className={`cw-skill-center-suite${suite.id === selectedSuite ? " is-selected" : ""}`}
-                      aria-pressed={suite.id === selectedSuite}
-                      onClick={() => setSelectedSuite(suite.id)}>
-                      <span className="cw-skill-center-suite-name">{suite.name}</span>
-                      <span className="cw-skill-center-suite-state">
-                        {suite.free ? t("skillCenter.free")
-                          : unlocked ? t("skillCenter.unlocked")
-                          : t("skillCenter.locked", { price: suite.priceYuan })}
-                        {suite.id === selectedSuite ? ` · ${t("skillCenter.selected")}` : ""}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              <SuiteGrid suites={visibleSuites} entitlements={entitlements}
+                allUnlocked={allUnlocked} selectedSuite={selectedSuite}
+                onSelect={setSelectedSuite} />
             )}
           <div className="cw-skill-center-row">
-            <input value={redeemInput} placeholder={t("skillCenter.redeemPlaceholder")}
-              aria-label={t("skillCenter.redeem")} onChange={(event) => setRedeemInput(event.target.value)} />
-            <button type="button" disabled={Boolean(busy) || !redeemInput.trim()} onClick={() => void redeem()}>
+            <input ref={redeemRef} placeholder={t("skillCenter.redeemPlaceholder")}
+              aria-label={t("skillCenter.redeem")} />
+            <button type="button" disabled={Boolean(busy)} onClick={() => void redeem()}>
               {t("skillCenter.redeemButton")}
             </button>
           </div>
         </section>
 
-        <section className="cw-skill-center-section">
+        <section className="cw-skill-center-section cw-skill-center-keybox">
           <h3>{t("skillCenter.apiKey")}</h3>
           <p className="cw-skill-center-hint">{t("skillCenter.apiKeyHint")}</p>
+          {savedKey.configured && !useManualKey ? (
+            <div className="cw-skill-center-row">
+              <span className="cw-skill-center-keyok">{t("skillCenter.keyFromSettings")}</span>
+              <button type="button" onClick={() => setUseManualKey(true)}>{t("skillCenter.useOtherKey")}</button>
+            </div>
+          ) : null}
+          {showManualKey && (
+            <div className="cw-skill-center-row">
+              <input ref={apiKeyRef} type={showKey ? "text" : "password"}
+                defaultValue={loadStoredApiKey()} autoComplete="off" spellCheck={false}
+                placeholder={t("skillCenter.apiKeyPlaceholder")} aria-label={t("skillCenter.apiKey")} />
+              <button type="button" onClick={() => setShowKey(!showKey)}>
+                {showKey ? t("skillCenter.hideKey") : t("skillCenter.showKey")}
+              </button>
+              <button type="button" onClick={clearKey}>{t("skillCenter.clearKey")}</button>
+              {savedKey.configured && (
+                <button type="button" onClick={() => setUseManualKey(false)}>{t("skillCenter.useSavedKey")}</button>
+              )}
+            </div>
+          )}
           <div className="cw-skill-center-row">
-            <input type="password" value={apiKey} placeholder={t("skillCenter.apiKeyPlaceholder")}
-              aria-label={t("skillCenter.apiKey")}
-              onChange={(event) => { setApiKey(event.target.value); storeApiKey(event.target.value.trim()); }} />
-            <input value={model} placeholder={t("skillCenter.modelPlaceholder")}
-              aria-label={t("skillCenter.model")} onChange={(event) => setModel(event.target.value)} />
+            <label className="cw-skill-center-model-label" htmlFor="skill-center-model">{t("skillCenter.model")}</label>
+            <select id="skill-center-model" ref={modelRef} aria-label={t("skillCenter.model")}>
+              <option value="">{t("skillCenter.modelDefault")}</option>
+              {keyModels.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <button type="button" disabled={busy === "testKey"} onClick={() => void testKey()}>
+              {busy === "testKey" ? t("skillCenter.testingKey") : t("skillCenter.testKey")}
+            </button>
+            {keyTested && <span className="cw-skill-center-keyok">{t("skillCenter.keyTested")}</span>}
             <a className="cw-skill-center-link" href={XINGE_API_KEYS_URL} target="_blank" rel="noopener noreferrer">
               {t("skillCenter.getKey")}
             </a>
           </div>
+          {!hasKey && !savedKey.configured && (
+            <p className="cw-skill-center-hint">{t("skillCenter.keyMissingHint")}</p>
+          )}
         </section>
 
         <section className="cw-skill-center-section">
           <h3>{t("skillCenter.input")}</h3>
-          <textarea value={inputText} rows={7} placeholder={t("skillCenter.inputPlaceholder")}
-            aria-label={t("skillCenter.input")} onChange={(event) => setInputText(event.target.value)} />
+          <textarea ref={inputRef} rows={7} placeholder={t("skillCenter.inputPlaceholder")}
+            aria-label={t("skillCenter.input")} />
           <p className="cw-skill-center-hint">{t("skillCenter.runHint")}</p>
-          <button type="button" className="cw-skill-center-run" disabled={busy === "run" || !inputText.trim()}
+          <button type="button" className="cw-skill-center-run" disabled={busy === "run"}
             onClick={() => void startRun()}>
             {busy === "run" ? t("skillCenter.running") : t("skillCenter.run")}
           </button>

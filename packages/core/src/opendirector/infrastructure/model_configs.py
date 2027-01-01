@@ -335,6 +335,23 @@ class ModelConfigs:
         with self.lock:
             return [self._public(self._configured(item)) for item in self._read()]
 
+    def xingeapi_credential(self) -> dict | None:
+        """Saved XinGeAPI key + chat model ids, for backend calls only.
+
+        The Skill Center reuses the key configured under model settings so
+        the user never types it twice; the key never leaves the backend.
+        """
+        with self.lock:
+            items = [self._configured(item) for item in self._read()]
+        matches = [item for item in items
+                   if item.get('apiKey')
+                   and 'xingeapi.traesite.cn' in (item.get('url') or '')]
+        if not matches:
+            return None
+        models = list(dict.fromkeys(
+            item['modelId'] for item in matches if item.get('kind') == 'agent'))
+        return {'apiKey': matches[0]['apiKey'], 'models': models}
+
     def catalog_snapshot(self) -> list[tuple[dict, dict]]:
         """Public rows and their private identities from one locked read.
 

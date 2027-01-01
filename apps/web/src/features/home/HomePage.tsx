@@ -32,6 +32,8 @@ interface HomePageProps {
   canRetry: boolean;
   onRetry: () => void;
   onStartNew?: () => void;
+  onSettings?: () => void;
+  onSkillCenter?: () => void;
 }
 
 const examples = [
@@ -53,7 +55,7 @@ const pageSize = 12;
 
 export default function HomePage({
   projects, unreadable, onRename, lastId, loading, error, busy, idea, initialCanvas,
-  onIdeaChange, onCreate, openingId, onBlank, onOpen, canRetry, onRetry, onStartNew,
+  onIdeaChange, onCreate, openingId, onBlank, onOpen, canRetry, onRetry, onStartNew, onSettings, onSkillCenter,
 }: HomePageProps) {
   const { locale, setLocale, t } = useI18n();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -183,6 +185,19 @@ export default function HomePage({
             </button>
           ))}
         </nav>
+        <div className="od-home-side-footer">
+          {onSkillCenter && (
+            <button type="button" className="od-home-skill" onClick={onSkillCenter}>
+              <CanvasIcon name="sparkle" size={16} />{t("skillCenter.open")}
+            </button>
+          )}
+          {onSettings && (
+            <button type="button" className="od-home-settings" aria-label={t("settings.title")}
+              title={t("settings.title")} onClick={onSettings}>
+              <CanvasIcon name="settings" size={18} />
+            </button>
+          )}
+        </div>
       </aside>
 
       <main key={page} className={page === "home" ? undefined : "od-canvas-library"}>

@@ -150,3 +150,80 @@ export async function runShortDrama(
 export function isSuiteUnlocked(suite: Suite, entitlements: string[], all: boolean): boolean {
   return suite.free || all || entitlements.includes(suite.id);
 }
+
+/** Suite categories for browsing a growing catalog (search + filter chips). */
+export type SuiteCategory = "all" | "free" | "unlocked" | "real" | "3d" | "q" | "light" | "fight" | "other";
+export const SUITE_CATEGORIES: SuiteCategory[] = ["all", "free", "unlocked", "real", "3d", "q", "light", "fight", "other"];
+
+export function suiteCategory(suite: Suite): Exclude<SuiteCategory, "all" | "free" | "unlocked"> {
+  const name = suite.name;
+  if (/Q\u7248|\u559c\u5267|\u96f7\u9706\u8868\u60c5/.test(name)) return "q";
+  if (/\u6253\u6597|\u8d5b\u535a|\u5947\u5e7b/.test(name)) return "fight";
+  if (/\u5149\u5f71|\u8d28\u611f|\u6f2b\u5f71/.test(name)) return "light";
+  if (/\u771f\u4eba|\u5373\u68a6|\u97e9\u5267|\u591a\u8bed\u8a00/.test(name)) return "real";
+  if (/3D|\u6a2a\u5c4f|\u5f39\u6027/.test(name)) return "3d";
+  return "other";
+}
+
+export function filterSuites(
+  suites: Suite[], category: SuiteCategory, query: string,
+  entitlements: string[], all: boolean,
+): Suite[] {
+  const needle = query.trim().toLocaleLowerCase();
+  return suites.filter((suite) => {
+    if (needle && !suite.name.toLocaleLowerCase().includes(needle)) return false;
+    if (category === "all") return true;
+    if (category === "free") return suite.free;
+    if (category === "unlocked") return isSuiteUnlocked(suite, entitlements, all);
+    return suiteCategory(suite) === category;
+  });
+}
+
+/**
+ * Local-backend bridge: reuses the XinGeAPI key saved under model settings
+ * (the key itself never reaches the frontend) and forwards runs so a
+ * manually entered key is only sent per request.
+ */
+async function localRequest<T>(path: string, body?: unknown, fetchImpl?: FetchImpl): Promise<T> {
+  const impl = fetchImpl || ((...args: Parameters<FetchImpl>) => fetch(...args));
+  let response: Response;
+  try {
+    response = await impl(`/api${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "Content-Type": "application/json", "X-OpenDirector-Request": "1" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  } catch {
+    throw new SkillCenterError("network", 0, "network");
+  }
+  let payload: Record<string, unknown> = {};
+  try { payload = await response.json() as Record<string, unknown>; } catch { /* non-JSON */ }
+  if (!response.ok) {
+    const error = (payload.error || {}) as { code?: string; message?: string };
+    const detail = typeof payload.detail === "string" ? payload.detail : "";
+    throw new SkillCenterError(error.code || "request_failed", response.status,
+      error.message || detail || response.statusText);
+  }
+  return payload as T;
+}
+
+export async function fetchKeyStatus(fetchImpl?: FetchImpl): Promise<{ configured: boolean; models: string[] }> {
+  return localRequest("/skill-center/key-status", undefined, fetchImpl);
+}
+
+export async function testApiKey(apiKey: string, fetchImpl?: FetchImpl): Promise<{ ok: boolean; models: string[] }> {
+  return localRequest("/skill-center/test-key", { apiKey: apiKey || undefined }, fetchImpl);
+}
+
+export async function runShortDramaLocal(
+  token: string,
+  input: { text: string; suiteId: string; apiKey?: string; model?: string },
+  fetchImpl?: FetchImpl,
+): Promise<RunResult> {
+  const data = await localRequest<{ run: RunResult }>("/skill-center/run", {
+    token, text: input.text, suiteId: input.suiteId,
+    ...(input.apiKey ? { apiKey: input.apiKey } : {}),
+    ...(input.model ? { model: input.model } : {}),
+  }, fetchImpl);
+  return data.run;
+}
