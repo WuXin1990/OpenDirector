@@ -5,26 +5,33 @@ param(
     )
 )
 $ErrorActionPreference = 'Stop'
+# BtbN deletes old autobuild tags, so pinned archives 404 over time.
+# Use the rolling "latest" release and verify against its checksums file
+# (hashes change daily, never hardcode them).
 $builds = @{
-    x64 = @{
-        Tag = 'autobuild-2025-01-31-12-58'
-        Name = 'ffmpeg-n6.1.2-21-gac60bc2bb0-win64-gpl-shared-6.1'
-        Sha256 = '5d3974b72c7e0a1ce9d03da27da60195a7c9d51c74c2c1bf8103b143a2da3920'
-    }
-    arm64 = @{
-        Tag = 'autobuild-2025-07-31-14-15'
-        Name = 'ffmpeg-n6.1.2-192-g78690eba61-winarm64-gpl-shared-6.1'
-        Sha256 = '4ce4ac26eb6dbaac94775741ded3cd4f4663d6d89d109871cc4d4b7468b495a8'
-    }
+    x64 = @{ Name = 'ffmpeg-n8.1-latest-win64-gpl-shared-8.1' }
+    arm64 = @{ Name = 'ffmpeg-n8.1-latest-winarm64-gpl-shared-8.1' }
 }
 $selected = $builds[$Arch]
 $name = $selected.Name
-$url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/$($selected.Tag)/$name.zip"
+$base = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest'
+$url = "$base/$name.zip"
 New-Item -ItemType Directory -Path $Destination | Out-Null
 $archive = Join-Path $Destination 'media.zip'
 curl.exe --fail --silent --show-error --location --retry 3 $url --output $archive
 if ($LASTEXITCODE -ne 0) { throw 'FFmpeg download failed' }
-if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $selected.Sha256) {
+$checksums = Join-Path $Destination 'checksums.sha256'
+curl.exe --fail --silent --show-error --location --retry 3 "$base/checksums.sha256" --output $checksums
+if ($LASTEXITCODE -ne 0) { throw 'FFmpeg checksums download failed' }
+$expected = $null
+foreach ($line in Get-Content $checksums) {
+    if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$' -and $Matches[2].Trim() -eq "$name.zip") {
+        $expected = $Matches[1]
+        break
+    }
+}
+if (-not $expected) { throw "FFmpeg checksum entry not found for $name.zip" }
+if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected) {
     throw 'Unexpected FFmpeg archive digest'
 }
 Expand-Archive -LiteralPath $archive -DestinationPath $Destination
