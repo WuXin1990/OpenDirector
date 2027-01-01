@@ -25,6 +25,7 @@ import { motion } from "./motion.ts";
 import { settings } from "./settings.ts";
 import { timeline } from "./timeline.ts";
 import { tools } from "./tools.ts";
+import { skillCenter } from "./skillCenter.ts";
 
 /** Canonical copy. Every other locale must provide the same keys. */
 export const zhCN = {
@@ -55,4 +56,5 @@ export const zhCN = {
   ...models,
   ...api,
   ...errors,
+  ...skillCenter,
 } as const;

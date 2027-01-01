@@ -26,6 +26,7 @@ import { motion } from "./motion.ts";
 import { settings } from "./settings.ts";
 import { timeline } from "./timeline.ts";
 import { tools } from "./tools.ts";
+import { skillCenter } from "./skillCenter.ts";
 
 type ZhCatalog = typeof import("../zh-CN/index.ts").zhCN;
 
@@ -58,4 +59,5 @@ export const enUS: Record<keyof ZhCatalog, MessageEntry> = {
   ...models,
   ...api,
   ...errors,
+  ...skillCenter,
 };

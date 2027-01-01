@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  SKILL_CENTER_API_BASE,
+  SkillCenterError,
+  XINGE_API_KEYS_URL,
+  errorMessageKey,
+  fetchSuites,
+  isSuiteUnlocked,
+  runShortDrama,
+} from "../../../apps/web/src/features/skill-center/api.ts";
+
+function fakeFetch(handler: (url: string, init: RequestInit) => { status: number; body: unknown }) {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const impl = (async (url: string, init: RequestInit = {}) => {
+    calls.push({ url, init });
+    const { status, body } = handler(url, init);
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      statusText: String(status),
+      json: async () => body,
+    } as Response;
+  }) as typeof fetch;
+  return { impl, calls };
+}
+
+test("skill center points at the management backend and fixed keys page", () => {
+  assert.equal(SKILL_CENTER_API_BASE, "https://xinge-admin.wuxin860960.workers.dev");
+  assert.equal(XINGE_API_KEYS_URL, "https://xingeapi.traesite.cn/dashboard.html#keys");
+});
+
+test("catalog loads without login and unlock state resolves free/single/all", async () => {
+  const { impl, calls } = fakeFetch(() => ({
+    status: 200,
+    body: {
+      suites: [
+        { id: "base", name: "通用基础套", priceYuan: 0, free: true },
+        { id: "kdrama", name: "韩剧爽感整套", priceYuan: 99, free: false },
+      ],
+      allPriceYuan: 399,
+    },
+  }));
+  const catalog = await fetchSuites(impl);
+  assert.equal(calls[0].url, `${SKILL_CENTER_API_BASE}/api/suites`);
+  assert.equal(catalog.allPriceYuan, 399);
+  const [base, paid] = catalog.suites;
+  assert.equal(isSuiteUnlocked(base, [], false), true);
+  assert.equal(isSuiteUnlocked(paid, [], false), false);
+  assert.equal(isSuiteUnlocked(paid, ["kdrama"], false), true);
+  assert.equal(isSuiteUnlocked(paid, [], true), true);
+});
+
+test("run sends token and the user's own api key, returns step outputs", async () => {
+  const { impl, calls } = fakeFetch(() => ({
+    status: 201,
+    body: {
+      run: {
+        id: "run_1",
+        status: "succeeded",
+        output: { suiteId: "base", stepOutputs: { script: "剧本", storyboard: "分镜" } },
+        steps: [{ name: "script", status: "succeeded" }],
+      },
+    },
+  }));
+  const run = await runShortDrama("tok", { text: "灵感", suiteId: "base", apiKey: "sk-test" }, impl);
+  assert.equal(run.output?.stepOutputs?.script, "剧本");
+  const headers = calls[0].init.headers as Record<string, string>;
+  assert.equal(headers.Authorization, "Bearer tok");
+  const body = JSON.parse(String(calls[0].init.body));
+  assert.deepEqual(body.input, { text: "灵感", suiteId: "base", apiKey: "sk-test" });
+});
+
+test("locked suite and missing key map to guided error keys", async () => {
+  const locked = fakeFetch(() => ({
+    status: 403,
+    body: { error: { code: "suite_locked", message: "未解锁" } },
+  }));
+  await assert.rejects(
+    runShortDrama("tok", { text: "x", suiteId: "kdrama", apiKey: "sk" }, locked.impl),
+    (error: unknown) => error instanceof SkillCenterError && error.code === "suite_locked",
+  );
+  assert.equal(errorMessageKey("suite_locked"), "skillCenter.error.suiteLocked");
+  assert.equal(errorMessageKey("api_key_required"), "skillCenter.error.apiKeyRequired");
+  assert.equal(errorMessageKey("api_balance_insufficient"), "skillCenter.error.balance");
+  assert.equal(errorMessageKey("code_not_redeemable"), "skillCenter.error.codeInvalid");
+});

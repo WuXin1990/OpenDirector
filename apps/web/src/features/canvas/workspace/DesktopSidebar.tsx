@@ -13,10 +13,10 @@ import {
 } from "../shortcuts";
 import logo from "../../../assets/xinge_director_logo.png";
 
-export function DesktopSidebar({ open, currentId, switchingStatus, disabled, searchRequest, onToggle, onCreate, onSelect, onDelete, onSettings }: {
+export function DesktopSidebar({ open, currentId, switchingStatus, disabled, searchRequest, onToggle, onCreate, onSelect, onDelete, onSettings, onSkillCenter }: {
   open: boolean; currentId: string; switchingStatus: string; disabled: boolean; searchRequest: number; onToggle: () => void;
   onDelete: (project: WorkspaceProject) => Promise<void>;
-  onCreate: () => void; onSelect: (project: WorkspaceProject) => Promise<boolean>; onSettings: () => void;
+  onCreate: () => void; onSelect: (project: WorkspaceProject) => Promise<boolean>; onSettings: () => void; onSkillCenter: () => void;
 }) {
   const t = useT();
   const appHints = appShortcutsAvailable();
@@ -140,6 +140,9 @@ export function DesktopSidebar({ open, currentId, switchingStatus, disabled, sea
         {!error && query.trim() && !filteredProjects.length && <p className="od-sidebar-empty" role="status">{t("canvas.project.noSearchResults")}</p>}
       </nav>
       {error && <p role="alert" className="od-sidebar-error">{error}</p>}
+      <button className="od-sidebar-create" type="button" onClick={onSkillCenter}>
+        <span className="od-sidebar-create-label">{t("skillCenter.open")}</span>
+      </button>
       <div className="cw-settings-control od-sidebar-settings"><IconButton name="settings" label={t("canvas.workspace.toolbar.settings")} onClick={onSettings} /></div>
     </aside>
     {deleteTarget && <ProjectDeleteDialog name={projectDisplayName(t, deleteTarget.name, deleteTarget.defaultNameIndex)} recycleBin={recycleBin}

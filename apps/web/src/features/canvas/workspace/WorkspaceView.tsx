@@ -17,6 +17,7 @@ import type { EditSession } from "./EditSession.tsx";
 import { projectDisplayName } from "../projectDisplayName";
 import { persistCurrentDocument } from "../projectManagement";
 import { DesktopSidebar } from "./DesktopSidebar";
+import { SkillCenter } from "../../skill-center/SkillCenter.tsx";
 import { Background, BackgroundVariant, MiniMap, SelectionMode, ViewportPortal } from "@xyflow/react";
 
 import "@xyflow/react/dist/style.css";
@@ -838,6 +839,7 @@ export function WorkspaceView({ rt, editingState, editSession, enterCanvas }: {
     : undefined;
 
   const desktop = !!window.opendirectorDesktop;
+  const [skillCenterOpen, setSkillCenterOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(() => {
     try { return desktop && localStorage.getItem("opendirector.desktop.sidebar.v1") === "open"; }
     catch { return false; }
@@ -1150,7 +1152,7 @@ export function WorkspaceView({ rt, editingState, editSession, enterCanvas }: {
         onCreate={createDesktopProject}
         onDelete={deleteProject}
         onSelect={project => switchDocument(() => openWorkspaceProject(project))}
-        onSettings={() => openModelSettings()} />}
+        onSettings={() => openModelSettings()} onSkillCenter={() => setSkillCenterOpen(true)} />}
       <div className="cw-canvas-region" ref={canvasRegion} data-testid="canvas-region"
         inert={!canvasVisible} aria-hidden={!canvasVisible} data-visible={canvasVisible}>
       <CanvasPlaybackProvider
@@ -1589,6 +1591,9 @@ export function WorkspaceView({ rt, editingState, editSession, enterCanvas }: {
 
       <div className="cw-bottom-left">
         <div className="cw-settings-control">
+          <button type="button" className="cw-skill-center-entry" onClick={() => setSkillCenterOpen(true)}>
+            {t("skillCenter.open")}
+          </button>
           <IconButton
             name="settings"
             label={t("canvas.workspace.toolbar.settings")}
@@ -2564,6 +2569,15 @@ export function WorkspaceView({ rt, editingState, editSession, enterCanvas }: {
           staleBackup={pendingRebase.rebased.stale}
           conflicts={pendingRebase.rebased.conflicts}
           onApply={handleApplyRebaseConflicts}
+        />
+      )}
+      {skillCenterOpen && (
+        <SkillCenter
+          onClose={() => setSkillCenterOpen(false)}
+          onPlaceToCanvas={(title, text, index) => {
+            const origin = center();
+            addNode("text", { x: origin.x + index * 340, y: origin.y }, { title, text });
+          }}
         />
       )}
       {!ready && (
