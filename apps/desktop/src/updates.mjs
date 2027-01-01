@@ -171,7 +171,7 @@ export function createUpdates({
     }
   }
 
-  async function check(automatic = false) {
+  async function check(automatic = false, startupCheck = false) {
     await ready;
     if (running) return running;
     const now = Date.now();
@@ -183,7 +183,7 @@ export function createUpdates({
     if (now < failure?.retryAt) return state();
     if (automatic) {
       if (!started || !packaged || !prefs.automatic) return state();
-      if (lastSuccess != null && now >= lastSuccess && now - lastSuccess < 24 * hour) return state();
+      if (!startupCheck && lastSuccess != null && now >= lastSuccess && now - lastSuccess < hour) return state();
       if (failure && now - failure.at < hour * 2 ** Math.min(4, failure.count - 1)) return state();
     }
     running = refresh().then(() => {
@@ -197,14 +197,18 @@ export function createUpdates({
   }
 
   function tick() {
+    const first = !started;
     started = true;
     timer = setTimeout(tick, hour);
-    void check(true);
+    // Always check once shortly after launch (even if a check succeeded
+    // recently): a release published since the last session must surface
+    // as a prompt, not wait out a daily throttle.
+    void check(true, first);
   }
 
   return {
     start() {
-      if (packaged && !timer) timer = setTimeout(tick, 60_000);
+      if (packaged && !timer) timer = setTimeout(tick, 5_000);
       return ready;
     },
     stop() {

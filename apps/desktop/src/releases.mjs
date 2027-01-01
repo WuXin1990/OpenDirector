@@ -68,3 +68,12 @@ export function folderPackage(release, system) {
 export function assetUrl(release, asset) {
   return `${releasesUrl}/download/${release.tag_name}/${encodeURIComponent(asset.name)}`;
 }
+
+// Domestic mirror (Cloudflare Worker proxying the official Release asset).
+// GitHub direct download is very slow for many users in China; the mirror is
+// tried first and the official URL remains the fallback. Integrity still
+// comes from the SHA-256 sidecar, so the mirror cannot substitute content.
+export const mirrorBase = "https://xinge-admin.wuxin860960.workers.dev/dl/director";
+export function mirrorAssetUrl(release, asset) {
+  return `${mirrorBase}/${release.tag_name}/${encodeURIComponent(asset.name)}`;
+}

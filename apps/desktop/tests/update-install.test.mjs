@@ -112,7 +112,8 @@ test("folder package selection requires exact names, URLs, checksum and a newer 
   assert.equal(offer.package.version, "0.1.12");
   assert.equal(offer.package.zip.name, zipName);
   assert.equal(offer.package.zip.url, `https://github.com/WuXin1990/OpenDirector/releases/download/v0.1.12/${zipName}`);
-  assert.equal(offer.download, entry.assets[0].browser_download_url); // manual fallback = legacy exe
+  assert.equal(offer.download, `https://xinge-admin.wuxin860960.workers.dev/dl/director/v0.1.12/${zipName}`); // manual download via mirror
+  assert.equal(offer.package.zip.mirrorUrl, offer.download);
 
   // No checksum sidecar: still notified via the legacy exe, never auto-installed.
   const noChecksum = selectRelease(cacheOf([releaseEntry({ checksum: false }).entry]), "0.1.11", "win32", "x64");
@@ -122,7 +123,7 @@ test("folder package selection requires exact names, URLs, checksum and a newer 
   // Zip only (no legacy exe): offered, manual download falls back to the zip.
   const zipOnly = selectRelease(cacheOf([releaseEntry({ exe: false }).entry]), "0.1.11", "win32", "x64");
   assert.equal(zipOnly.status, "available");
-  assert.equal(zipOnly.download, zipOnly.package.zip.url);
+  assert.equal(zipOnly.download, zipOnly.package.zip.mirrorUrl);
 
   // Draft / prerelease / same version / downgrade never offer a package.
   for (const patch of [{ draft: true }, { prerelease: true }]) {
@@ -399,7 +400,7 @@ test("createUpdates install flow: phases, restart plan, failure keeps manual dow
   const checked = await app.check();
   assert.equal(checked.status, "available");
   assert.equal(checked.canInstall, true);
-  assert.equal(app.target("download", "0.1.12"), fixture.entry.assets[0].browser_download_url);
+  assert.equal(app.target("download", "0.1.12"), "https://xinge-admin.wuxin860960.workers.dev/dl/director/v0.1.12/XinGeDirector-windows-v0.1.12.zip");
 
   const done = await app.install("0.1.12");
   assert.equal(done.install.phase, "restarting");

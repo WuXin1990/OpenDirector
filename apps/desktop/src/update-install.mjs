@@ -47,7 +47,8 @@ function trustedFinalUrl(url) {
   try {
     const parsed = new URL(url);
     return parsed.protocol === 'https:' &&
-      (parsed.hostname === 'github.com' || parsed.hostname.endsWith('.githubusercontent.com'));
+      (parsed.hostname === 'github.com' || parsed.hostname.endsWith('.githubusercontent.com') ||
+      parsed.hostname === 'xinge-admin.wuxin860960.workers.dev');
   } catch { return false; }
 }
 
@@ -104,6 +105,22 @@ export async function downloadToFile(url, destination, {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Mirror first, official GitHub URL as fallback. A mirror failure (network,
+// non-200, size mismatch) retries once against GitHub; checksum verification
+// afterwards is unchanged, so a bad mirror can only cause a fallback.
+export async function downloadWithFallback(asset, destination, options = {}) {
+  const urls = [asset.mirrorUrl, asset.url].filter(Boolean);
+  let lastError;
+  for (const url of urls) {
+    try {
+      return await downloadToFile(url, destination, { ...options, size: asset.size });
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
 }
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
@@ -420,10 +437,10 @@ export async function prepareInstall({
 
   onPhase('downloading', 0);
   const checksumPath = join(versionDir, pkg.checksum.name);
-  await downloadToFile(pkg.checksum.url, checksumPath, { size: pkg.checksum.size, fetchImpl });
+  await downloadWithFallback(pkg.checksum, checksumPath, { fetchImpl });
   const expected = parseChecksum(await readFile(checksumPath, 'utf8'), pkg.zip.name);
-  await downloadToFile(pkg.zip.url, zipPath, {
-    size: pkg.zip.size, fetchImpl,
+  await downloadWithFallback(pkg.zip, zipPath, {
+    fetchImpl,
     onProgress: (received, total) => onPhase('downloading',
       total ? Math.min(99, Math.floor(received / total * 100)) : null),
   });

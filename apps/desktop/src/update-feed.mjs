@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { assetUrl, compareVersions, folderPackage, installer, officialRepository, releasesUrl, stableReleases, stableTag } from './releases.mjs';
+import { assetUrl, compareVersions, folderPackage, installer, mirrorAssetUrl, officialRepository, releasesUrl, stableReleases, stableTag } from './releases.mjs';
 
 const entries = z.array(z.object({
   tag_name: z.string(),
@@ -58,13 +58,13 @@ export function selectRelease(cache, current, platform, arch) {
     result.compatible = release.tag_name.slice(1);
     if (compareVersions(result.compatible, current) > 0) {
       result.status = 'available';
-      result.download = asset?.browser_download_url ?? folder.zip.browser_download_url;
+      result.download = folder ? mirrorAssetUrl(release, folder.zip) : asset.browser_download_url;
       result.notes = release.body ?? '';
       if (folder) {
         result.package = {
           version: result.compatible,
-          zip: { name: folder.zip.name, size: folder.zip.size, url: folder.zip.browser_download_url },
-          checksum: { name: folder.checksum.name, size: folder.checksum.size, url: folder.checksum.browser_download_url },
+          zip: { name: folder.zip.name, size: folder.zip.size, url: folder.zip.browser_download_url, mirrorUrl: mirrorAssetUrl(release, folder.zip) },
+          checksum: { name: folder.checksum.name, size: folder.checksum.size, url: folder.checksum.browser_download_url, mirrorUrl: mirrorAssetUrl(release, folder.checksum) },
         };
       }
     }

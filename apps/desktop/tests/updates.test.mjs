@@ -50,11 +50,11 @@ async function setup(t) {
   return { launch, clock, requests, events, directory };
 }
 
-test('initial delay, shared manual check, daily cadence, restart, sleep and clock correction', async t => {
+test('startup check, shared manual check, hourly cadence, restart, sleep and clock correction', async t => {
   const { launch, clock, requests, events } = await setup(t);
   const first = await launch();
   await first.start();
-  clock.tick(59_999);
+  clock.tick(4_999);
   await first.resume();
   assert.equal(requests.callCount(), 0);
   const gate = Promise.withResolvers();
@@ -68,30 +68,26 @@ test('initial delay, shared manual check, daily cadence, restart, sleep and cloc
   assert.equal(receipt.badge, true);
   assert.equal(requests.callCount(), 1);
   assert.deepEqual(events.map(e => e.checking), [true, false]);
+  // Every relaunch checks once shortly after start, even within the hour,
+  // so a release published since the last session prompts immediately.
   for (let i = 0; i < 3; i++) {
     const app = await launch();
-    clock.tick(60_000);
-    await app.resume();
+    clock.tick(5_000);
+    await app.snapshot();
   }
-  const app = await launch();
-  clock.tick(60_000 + 23 * hour);
-  await app.snapshot();
-  assert.equal(requests.callCount(), 1);
-  clock.tick(hour);
-  await app.snapshot();
-  assert.equal(requests.callCount(), 2);
-  await app.resume();
-  clock.setTime(Date.now() + 50 * hour);
-  await Promise.all([app.resume(), app.resume()]);
-  assert.equal(requests.callCount(), 3);
-  clock.setTime(Date.now() - 48 * hour);
-  await app.resume();
-  await app.resume();
   assert.equal(requests.callCount(), 4);
+  const app = await launch();
+  clock.tick(5_000);
+  await app.check();
+  assert.equal(requests.callCount(), 5);
+  clock.tick(hour + 5_000);
+  await new Promise(resolve => setImmediate(resolve));
+  await app.resume();
+  assert.equal(requests.callCount(), 6);
   app.stop();
   clock.tick(48 * hour);
   await app.resume();
-  assert.equal(requests.callCount(), 4);
+  assert.equal(requests.callCount(), 6);
 });
 
 test('disabling during a check survives its completion and relaunch, development is manual only', async t => {

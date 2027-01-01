@@ -40,6 +40,17 @@ export function UpdateIndicator() {
   const { snapshot } = useUpdates();
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
+  const promptedFor = useRef<string | null>(null);
+  // Auto-prompt once per session when a new version is available (badge
+  // already excludes skipped versions). "Later" closes it for this session;
+  // "Skip this version" persists and never prompts for that version again.
+  useEffect(() => {
+    if (snapshot?.badge && snapshot.compatible && promptedFor.current !== snapshot.compatible &&
+        !document.querySelector("#settings-dialog .cw-updates")) {
+      promptedFor.current = snapshot.compatible;
+      setOpen(true);
+    }
+  }, [snapshot?.badge, snapshot?.compatible]);
   useEffect(() => updates.onMenu?.(() => {
     if (!document.querySelector("#settings-dialog .cw-updates")) setOpen(true);
   }), []);
