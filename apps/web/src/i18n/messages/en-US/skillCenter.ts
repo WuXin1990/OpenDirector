@@ -60,6 +60,7 @@ export const skillCenter = {
   "skillCenter.error.invalidCredentials": "Email or password is incorrect.",
   "skillCenter.error.emailTaken": "This email is already registered. Just log in.",
   "skillCenter.error.codeInvalid": "The code is invalid or already used. Check it and try again.",
+  "skillCenter.error.runTimeout": "Generation timed out; the server may still be running. Please retry later.",
   "skillCenter.error.network": "Cannot reach the server. Check your network and retry.",
   "skillCenter.error.generic": "Something went wrong: {reason}",
   "skillCenter.categories": "Suite categories",

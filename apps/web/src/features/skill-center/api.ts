@@ -25,6 +25,7 @@ export type RunResult = {
   status: string;
   output?: { suiteId?: string; model?: string; stepOutputs?: Record<string, string> } | null;
   steps?: RunStep[];
+  error?: string | null;
 };
 
 export const PIPELINE_STEP_NAMES = ["script", "storyboard", "assets", "styles", "videoPrompts"] as const;
@@ -54,6 +55,8 @@ export function errorMessageKey(code: string): string {
     case "email_taken": return "skillCenter.error.emailTaken";
     case "code_not_redeemable": return "skillCenter.error.codeInvalid";
     case "network": return "skillCenter.error.network";
+    case "run_timeout":
+    case "model_timeout": return "skillCenter.error.runTimeout";
     default: return "skillCenter.error.generic";
   }
 }
@@ -186,8 +189,10 @@ token: string,
 ): Promise<RunResult> {
   if (!fetchImpl && desktopProxy()) {
     // Main process injects the saved model-settings key when apiKey is
-    // empty, so the key never reaches the renderer.
-    return request<RunResult>("/api/skills/short-drama/runs", {
+    // empty, so the key never reaches the renderer. The backend runs
+    // the five steps asynchronously (they far exceed any proxy
+    // timeout); poll until it finishes, up to 15 minutes.
+    const created = await request<{ run: RunResult }>("/api/skills/short-drama/runs", {
       method: "POST", token,
       body: { input: {
         text: input.text, suiteId: input.suiteId,
@@ -195,6 +200,23 @@ token: string,
         ...(input.model ? { model: input.model } : {}),
       } },
     });
+    let run = created.run;
+    const deadline = Date.now() + 15 * 60_000;
+    while (run.status === "running" || run.status === "queued") {
+      if (Date.now() > deadline) {
+        throw new SkillCenterError("run_timeout", 0,
+          "生成超时（15 分钟），服务器可能还在跑，请稍后重试。");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      const polled = await request<{ run: RunResult }>(
+        `/api/skill-runs/${encodeURIComponent(run.id)}`, { token });
+      run = polled.run;
+    }
+    if (run.status === "failed") {
+      throw new SkillCenterError(run.error || "execution_failed", 502,
+        "Skill 运行失败，请检查 API Key 与余额后重试。");
+    }
+    return run;
   }
   return runShortDramaLocal(token, input, fetchImpl);
 }

@@ -15,7 +15,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-ADMIN_BASE = 'https://xinge-admin.wuxin860960.workers.dev'
+ADMIN_BASE = 'https://api.xinge-studio.com'
+ADMIN_FALLBACK_BASE = 'https://xinge-admin.wuxin860960.workers.dev'
 XINGE_API_BASE = 'https://xingeapi.traesite.cn/v1'
 
 
@@ -145,6 +146,8 @@ def skill_center_routes(model_configs):
                 'POST', f'{ADMIN_BASE}/api/skills/short-drama/runs',
                 timeout=httpx.Timeout(900, connect=15), json=payload,
                 headers={'Authorization': f'Bearer {value.token}'})
+        except httpx.TimeoutException:
+            return _error(504, 'run_timeout', '生成超时，服务器可能还在跑，请稍后重试。')
         except Exception:
             return _error(502, 'network', '连不上服务器，请检查网络后重试。')
         try:

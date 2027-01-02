@@ -60,6 +60,7 @@ export const skillCenter = {
   "skillCenter.error.invalidCredentials": "邮箱或密码不对。",
   "skillCenter.error.emailTaken": "这个邮箱已注册，直接登录即可。",
   "skillCenter.error.codeInvalid": "卡密无效或已被使用，请检查后重试。",
+  "skillCenter.error.runTimeout": "生成超时，服务器可能还在跑，请稍后重试。",
   "skillCenter.error.network": "连不上服务器，请检查网络后重试。",
   "skillCenter.error.generic": "出错了：{reason}",
   "skillCenter.categories": "套系分类",

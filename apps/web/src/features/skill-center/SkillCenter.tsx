@@ -21,7 +21,7 @@ import {
   login,
   redeemCode,
   register,
-  runShortDramaLocal,
+  runShortDrama,
   storeApiKey,
   storeToken,
   testApiKey,
@@ -285,7 +285,7 @@ export const SkillCenter = memo(function SkillCenter({ onClose, onPlaceToCanvas 
     setBusy("run");
     setRun({ id: "", status: "running", steps: [] });
     try {
-      const result = await runShortDramaLocal(token, {
+      const result = await runShortDrama(token, {
         text: inputRef.current?.value || "",
         suiteId: selectedSuite,
         apiKey: key || undefined,
