@@ -52,59 +52,134 @@ function trustedFinalUrl(url) {
   } catch { return false; }
 }
 
-// Stream an asset to disk with an idle timeout (a 300 MB zip on a slow line
-// must not hit a total deadline, but a stalled connection must not hang the
-// update forever). The byte count must match the Release asset size exactly;
-// partial files are removed so a retry starts clean.
+// Chunked, resumable download. A ~340 MB zip on one connection from mainland
+// China routinely stalls or resets; downloading in Range chunks (8 MB),
+// keeping the .part file across failures and retrying each chunk makes the
+// update survive bad networks and app restarts. Servers that ignore Range
+// (200 instead of 206) fall back to streaming the whole body, skipping the
+// bytes already on disk. The byte count must match the Release asset size
+// exactly; SHA-256 verification afterwards is unchanged.
+const DOWNLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+const DOWNLOAD_CHUNK_RETRIES = 3;
+
 export async function downloadToFile(url, destination, {
-  size, fetchImpl = fetch, onProgress = () => {}, idleTimeoutMs = 60_000,
+  size, fetchImpl = fetch, onProgress = () => {}, idleTimeoutMs = 120_000,
+  chunkBytes = DOWNLOAD_CHUNK_BYTES, retries = DOWNLOAD_CHUNK_RETRIES,
+  retryDelayMs = 1_000,
 } = {}) {
-  const controller = new AbortController();
-  let timer;
-  const arm = () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => controller.abort(), idleTimeoutMs);
-  };
   const partial = destination + '.part';
-  try {
-    arm();
-    const response = await fetchImpl(url, {
-      headers: { 'User-Agent': 'XinGeDirector' },
-      redirect: 'follow', credentials: 'omit', signal: controller.signal,
-    });
-    if (response.status !== 200 || !response.body || !trustedFinalUrl(response.url)) {
-      throw updateFailure('download', `Download failed with status ${response.status}`);
+  await mkdir(dirname(destination), { recursive: true });
+  const knownSize = Number.isSafeInteger(size) && size > 0 ? size : null;
+
+  if (knownSize) {
+    const done = await stat(destination).catch(() => null);
+    if (done?.isFile() && done.size === knownSize) {
+      onProgress(knownSize, knownSize);
+      return knownSize;
     }
-    await mkdir(dirname(destination), { recursive: true });
-    const handle = await open(partial, 'w');
-    let received = 0;
-    try {
-      for await (const chunk of response.body) {
-        arm();
-        received += chunk.byteLength;
-        if (Number.isSafeInteger(size) && received > size) {
-          throw updateFailure('download', 'Download is larger than the release asset');
-        }
-        await handle.write(chunk);
-        onProgress(received, size ?? null);
-      }
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    if (Number.isSafeInteger(size) && received !== size) {
-      throw updateFailure('download', 'Download ended before the full package arrived');
-    }
-    await rename(partial, destination);
-    return received;
-  } catch (error) {
-    await rm(partial, { force: true }).catch(() => {});
-    if (error.code) throw error;
-    throw updateFailure('download', controller.signal.aborted
-      ? 'Download stalled and was stopped' : `Download failed: ${error.message}`);
-  } finally {
-    clearTimeout(timer);
+    if (done?.isFile()) await rm(destination, { force: true }).catch(() => {});
   }
+
+  let offset = 0;
+  if (knownSize) {
+    const part = await stat(partial).catch(() => null);
+    if (part?.isFile() && part.size <= knownSize) offset = part.size;
+    else if (part) await rm(partial, { force: true }).catch(() => {});
+    if (offset === knownSize) {
+      await rename(partial, destination);
+      onProgress(offset, knownSize);
+      return offset;
+    }
+  } else {
+    await rm(partial, { force: true }).catch(() => {});
+  }
+  onProgress(offset, knownSize);
+
+  const handle = await open(partial, offset > 0 ? 'r+' : 'w+');
+  try {
+    let failures = 0;
+    while (!knownSize || offset < knownSize) {
+      const end = knownSize ? Math.min(offset + chunkBytes, knownSize) - 1 : null;
+      const controller = new AbortController();
+      let received = 0;
+      let timer;
+      const arm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => controller.abort(), idleTimeoutMs);
+      };
+      try {
+        arm();
+        const headers = { 'User-Agent': 'XinGeDirector' };
+        if (knownSize) headers.Range = `bytes=${offset}-${end}`;
+        const response = await fetchImpl(url, {
+          headers, redirect: 'follow', credentials: 'omit', signal: controller.signal,
+        });
+        if (!response.body || !trustedFinalUrl(response.url) ||
+            (response.status !== 200 && response.status !== 206)) {
+          throw updateFailure('download', `Download failed with status ${response.status}`);
+        }
+        let skip = 0;
+        let limit = knownSize ? end - offset + 1 : Infinity;
+        if (response.status === 206) {
+          const range = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(
+            response.headers.get('content-range') ?? '');
+          if (range && Number(range[1]) !== offset) {
+            throw updateFailure('download', 'Server returned the wrong byte range');
+          }
+          if (range) limit = Math.min(limit, Number(range[2]) - offset + 1);
+        } else if (knownSize) {
+          // Range ignored: whole body is coming; skip what we already have.
+          skip = offset;
+          limit = knownSize - offset;
+        }
+        for await (const chunk of response.body) {
+          arm();
+          let bytes = chunk;
+          if (skip > 0) {
+            if (bytes.byteLength <= skip) { skip -= bytes.byteLength; continue; }
+            bytes = bytes.subarray(skip);
+            skip = 0;
+          }
+          if (received + bytes.byteLength > limit) {
+            throw updateFailure('download', 'Download is larger than the release asset');
+          }
+          await handle.write(bytes, 0, bytes.byteLength, offset + received);
+          received += bytes.byteLength;
+          onProgress(offset + received, knownSize);
+          if (received >= limit) break;
+        }
+        if (skip > 0 || received === 0 || (knownSize && received < limit)) {
+          // Stream ended early: keep the bytes written, retry the rest.
+          throw updateFailure('download', 'Download ended before the full package arrived');
+        }
+        offset += received;
+        failures = 0;
+        if (!knownSize) break;
+      } catch (error) {
+        offset += received; // bytes already on disk stay; resume after them
+        if (error?.code === 'download' && /larger than/.test(error.message)) throw error;
+        failures += 1;
+        if (failures > retries) {
+          throw error?.code ? error : updateFailure('download',
+            controller.signal.aborted
+              ? 'Download stalled and was stopped' : `Download failed: ${error.message}`);
+        }
+        if (retryDelayMs > 0) {
+          await new Promise(resolveDelay => setTimeout(resolveDelay, retryDelayMs * failures));
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    await handle.sync();
+  } finally {
+    await handle.close().catch(() => {});
+  }
+  if (knownSize && offset !== knownSize) {
+    throw updateFailure('download', 'Download ended before the full package arrived');
+  }
+  await rename(partial, destination);
+  return offset;
 }
 
 // Mirror first, official GitHub URL as fallback. A mirror failure (network,
@@ -432,7 +507,11 @@ export async function prepareInstall({
       await rm(join(updateRoot, name), { recursive: true, force: true }).catch(() => {});
     }
   }
-  await rm(versionDir, { recursive: true, force: true });
+  // Keep a partial zip (.part) so a retry resumes instead of restarting a
+  // ~340 MB download from zero; only staging/backup/marker are reset.
+  await rm(stagedDir, { recursive: true, force: true }).catch(() => {});
+  await rm(backupDir, { recursive: true, force: true }).catch(() => {});
+  await rm(markerPath, { force: true }).catch(() => {});
   await mkdir(stagedDir, { recursive: true });
 
   onPhase('downloading', 0);

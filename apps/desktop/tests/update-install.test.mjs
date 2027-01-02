@@ -209,7 +209,7 @@ test("downloadToFile enforces size, removes partials and reports progress", asyn
   await assert.rejects(downloadToFile("https://github.com/x/y.zip", join(root, "short.zip"), {
     size: payload.length + 1, fetchImpl: async () => new Response(payload),
   }), { code: "download" });
-  assert.deepEqual(await readdir(root), ["y.zip"]); // no .part left behind
+  assert.ok((await readdir(root)).includes("short.zip.part")); // kept for resume
 
   const interrupted = new ReadableStream({
     start(controller) {
@@ -220,11 +220,56 @@ test("downloadToFile enforces size, removes partials and reports progress", asyn
   await assert.rejects(downloadToFile("https://github.com/x/y.zip", join(root, "cut.zip"), {
     size: 100, fetchImpl: async () => new Response(interrupted),
   }), { code: "download" });
-  assert.deepEqual(await readdir(root), ["y.zip"]);
+  assert.ok((await readdir(root)).includes("cut.zip.part")); // kept for resume
 
   await assert.rejects(downloadToFile("https://github.com/x/y.zip", join(root, "missing.zip"), {
     size: 1, fetchImpl: async () => new Response("no", { status: 404 }),
   }), { code: "download" });
+});
+
+test("downloadToFile chunks with Range, retries a failed chunk and resumes from .part", async t => {
+  const root = await mkdtemp(join(tmpdir(), "od-chunk-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const payload = Buffer.from(Array.from({ length: 2500 }, (_, i) => i % 251));
+  const ranges = [];
+  let failOnce = true;
+  const rangeServer = async (url, options) => {
+    const range = options.headers.Range;
+    ranges.push(range);
+    const match = /^bytes=(\d+)-(\d+)$/.exec(range);
+    const start = Number(match[1]); const end = Number(match[2]);
+    if (start === 1000 && failOnce) { failOnce = false; return new Response("boom", { status: 500 }); }
+    return new Response(payload.subarray(start, end + 1), {
+      status: 206,
+      headers: { "content-range": `bytes ${start}-${end}/${payload.length}` },
+    });
+  };
+  const dest = join(root, "pkg.zip");
+  const got = await downloadToFile("https://github.com/x/pkg.zip", dest, {
+    size: payload.length, fetchImpl: rangeServer, chunkBytes: 1000, retryDelayMs: 0,
+  });
+  assert.equal(got, payload.length);
+  assert.deepEqual(await readFile(dest), payload);
+  assert.deepEqual(ranges, ["bytes=0-999", "bytes=1000-1999", "bytes=1000-1999", "bytes=2000-2499"]);
+
+  // Resume: a .part with the first chunk already on disk is not re-fetched.
+  const dest2 = join(root, "pkg2.zip");
+  await writeFile(dest2 + ".part", payload.subarray(0, 1000));
+  ranges.length = 0;
+  await downloadToFile("https://github.com/x/pkg.zip", dest2, {
+    size: payload.length, fetchImpl: rangeServer, chunkBytes: 1000, retryDelayMs: 0,
+  });
+  assert.deepEqual(await readFile(dest2), payload);
+  assert.deepEqual(ranges, ["bytes=1000-1999", "bytes=2000-2499"]);
+
+  // Server ignoring Range (200 whole body) still resumes by skipping bytes.
+  const dest3 = join(root, "pkg3.zip");
+  await writeFile(dest3 + ".part", payload.subarray(0, 1000));
+  await downloadToFile("https://github.com/x/pkg.zip", dest3, {
+    size: payload.length, chunkBytes: 1000, retryDelayMs: 0,
+    fetchImpl: async () => new Response(payload),
+  });
+  assert.deepEqual(await readFile(dest3), payload);
 });
 
 async function fakeApp(t) {
