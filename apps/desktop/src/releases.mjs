@@ -73,7 +73,11 @@ export function assetUrl(release, asset) {
 // GitHub direct download is very slow for many users in China; the mirror is
 // tried first and the official URL remains the fallback. Integrity still
 // comes from the SHA-256 sidecar, so the mirror cannot substitute content.
-export const mirrorBase = "https://xinge-admin.wuxin860960.workers.dev/dl/director";
+export const mirrorBase = "https://api.xinge-studio.com/dl/director";
+export const mirrorFallbackBase = "https://xinge-admin.wuxin860960.workers.dev/dl/director";
 export function mirrorAssetUrl(release, asset) {
   return `${mirrorBase}/${release.tag_name}/${encodeURIComponent(asset.name)}`;
+}
+export function mirrorFallbackAssetUrl(release, asset) {
+  return `${mirrorFallbackBase}/${release.tag_name}/${encodeURIComponent(asset.name)}`;
 }

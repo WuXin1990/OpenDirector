@@ -244,6 +244,6 @@ export async function proxyRequest(request, host, fetcher, playback) {
     outgoing.set('X-Content-Type-Options', 'nosniff');
   }
   outgoing.set('Cache-Control', 'no-store');
-  outgoing.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' https://xinge-admin.wuxin860960.workers.dev https://xingeapi.traesite.cn; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'");
+  outgoing.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' https://api.xinge-studio.com https://xinge-admin.wuxin860960.workers.dev https://xingeapi.traesite.cn; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: outgoing });
 }

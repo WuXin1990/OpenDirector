@@ -13,12 +13,12 @@
 // process from the local backend and injected into run requests here,
 // so it never reaches the renderer.
 
-export const SKILL_CENTER_ADMIN_BASE = 'https://xinge-admin.wuxin860960.workers.dev';
+export const SKILL_CENTER_ADMIN_BASE = 'https://api.xinge-studio.com';
 // Extra bases (e.g. a custom domain bound to the same Worker) can be
 // added here; every base is tried through both network stacks, so a
 // region where workers.dev is blocked still has a working channel
 // once a reachable domain is bound. Empty until such a domain exists.
-export const SKILL_CENTER_FALLBACK_BASES = [];
+export const SKILL_CENTER_FALLBACK_BASES = ['https://xinge-admin.wuxin860960.workers.dev'];
 
 const ROUTES = [
   { method: 'GET', pattern: /^\/api\/suites$/ },

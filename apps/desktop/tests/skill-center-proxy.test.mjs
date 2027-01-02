@@ -17,7 +17,7 @@ test('allowlisted catalog call forwards to admin backend without token', async (
   const proxy = createSkillCenterProxy({ fetchImpl: impl, resolveSavedKey: async () => '' });
   const result = await proxy.request({ method: 'GET', path: '/api/suites' });
   assert.equal(result.status, 200);
-  assert.equal(calls[0].url, 'https://xinge-admin.wuxin860960.workers.dev/api/suites');
+  assert.equal(calls[0].url, 'https://api.xinge-studio.com/api/suites');
   assert.equal(calls[0].options.headers.Authorization, undefined);
 });
 

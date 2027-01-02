@@ -48,7 +48,7 @@ function trustedFinalUrl(url) {
     const parsed = new URL(url);
     return parsed.protocol === 'https:' &&
       (parsed.hostname === 'github.com' || parsed.hostname.endsWith('.githubusercontent.com') ||
-      parsed.hostname === 'xinge-admin.wuxin860960.workers.dev');
+      parsed.hostname === 'xinge-admin.wuxin860960.workers.dev' || parsed.hostname === 'api.xinge-studio.com');
   } catch { return false; }
 }
 
@@ -186,7 +186,7 @@ export async function downloadToFile(url, destination, {
 // non-200, size mismatch) retries once against GitHub; checksum verification
 // afterwards is unchanged, so a bad mirror can only cause a fallback.
 export async function downloadWithFallback(asset, destination, options = {}) {
-  const urls = [asset.mirrorUrl, asset.url].filter(Boolean);
+  const urls = [asset.mirrorUrl, asset.mirrorFallbackUrl, asset.url].filter(Boolean);
   let lastError;
   for (const url of urls) {
     try {
