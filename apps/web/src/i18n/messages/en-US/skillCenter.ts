@@ -87,4 +87,5 @@ export const skillCenter = {
   "skillCenter.keyTested": "Verified",
   "skillCenter.modelDefault": "Default model (recommended)",
   "skillCenter.keyMissingHint": "No key yet: add XinGeAPI under Settings, Models and it will be reused here, or paste a key above and test the connection.",
+  "skillCenter.notice.cachedCatalog": "Cannot reach the server right now; showing the last cached catalog. Sign-in, unlock and runs need the network back.",
 };

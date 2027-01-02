@@ -108,7 +108,9 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
       const key = errorMessageKey(reason.code) as MessageKey;
       setError(key === "skillCenter.error.generic"
         ? t(key, { reason: reason.message })
-        : t(key));
+        : key === "skillCenter.error.network" && reason.message && reason.message !== "network"
+          ? reason.message
+          : t(key));
       if (reason.code === "unauthorized") {
         setToken("");
         storeToken("");
@@ -136,6 +138,7 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
         ]);
         if (!active) return;
         setSuites(catalog.suites || []);
+        if (catalog.cached) setNotice(t("skillCenter.notice.cachedCatalog"));
         setAllPriceYuan(catalog.allPriceYuan || 399);
         setAnnouncements(notices);
         setSavedKey(keyStatus);
@@ -147,7 +150,7 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
       }
     })();
     return () => { active = false; };
-  }, [showError]);
+  }, [showError, t]);
 
   useEffect(() => {
     if (!token) return;

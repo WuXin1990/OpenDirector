@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld('opendirectorDesktop', {
     subscribe: callback => listen('updates:changed', callback),
     onMenu: callback => listen('updates:menu', callback),
   },
+  skillCenter: {
+    request: payload => ipcRenderer.invoke('skill-center:request', payload),
+  },
   openInXinGeFilm: request => ipcRenderer.invoke('desktop:open-xingefilm', request),
   showContact: () => ipcRenderer.invoke('desktop:contact'),
   onFilmReturned: callback => {

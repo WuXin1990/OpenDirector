@@ -88,6 +88,18 @@ def skill_center_routes(model_configs):
             return {'configured': False, 'models': []}
         return {'configured': True, 'models': credential['models']}
 
+    @router.get('/api/skill-center/saved-key')
+    def saved_key_internal(request: Request):
+        # Main-process only: the desktop host strips this header from
+        # renderer-proxied requests, so only a direct local call from the
+        # Electron main process can read the saved key for run injection.
+        if request.headers.get('x-opendirector-desktop-internal') != '1':
+            return _error(403, 'forbidden', '仅桌面主进程可调用。')
+        credential = saved_key()
+        if not credential:
+            return _error(404, 'api_key_required', '还没配置心哥API Key。')
+        return {'apiKey': credential['apiKey']}
+
     @router.post('/api/skill-center/test-key')
     async def test_key(value: SkillKeyTest):
         key = (value.apiKey or '').strip()

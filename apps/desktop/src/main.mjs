@@ -10,6 +10,7 @@ import { homedir } from 'node:os';
 import { migrationWizard } from './migration-wizard.mjs';
 import { migrationMessages } from './migration-locale.mjs';
 import { createUpdates } from './updates.mjs';
+import { createSkillCenterProxy, SKILL_CENTER_ADMIN_BASE, SKILL_CENTER_FALLBACK_BASES } from './skill-center-proxy.mjs';
 import { launchUpdater } from './update-install.mjs';
 import { Host, ownedURL, proxyRequest, videoPlayback } from './host.mjs';
 import { resolveHostEnv } from './environment.mjs';
@@ -115,6 +116,37 @@ const folderForm = app.isPackaged && process.platform === 'win32' &&
   resolvedData.source === 'execPath' && portableData && portableDir &&
   dirname(process.execPath) === portableDir;
 let pendingUpdatePlan = null;
+// Which network stack reaches the outside world on this machine:
+// 'system-proxy' (Chromium/net.fetch, follows PAC/TUN/system proxy like
+// the browser) or 'direct' (Node fetch). Remembered across launches so
+// every user environment converges on its working channel.
+const channelFile = join(userData, 'network-channel.json');
+let preferredChannel = '';
+try { preferredChannel = JSON.parse(readFileSync(channelFile, 'utf8')).channel || ''; } catch {}
+function rememberChannel(name) {
+  preferredChannel = name;
+  try { writeFileSync(channelFile, JSON.stringify({ channel: name })); } catch {}
+}
+const channelFetch = {
+  'system-proxy': (url, options) => net.fetch(url, options),
+  direct: (url, options) => fetch(url, options),
+};
+async function multiChannelFetch(url, options) {
+  const order = preferredChannel === 'direct'
+    ? ['direct', 'system-proxy'] : ['system-proxy', 'direct'];
+  let lastError;
+  for (const name of order) {
+    try {
+      const response = await channelFetch[name](url, options);
+      if (preferredChannel !== name) rememberChannel(name);
+      return response;
+    } catch (error) {
+      if (options?.signal?.aborted) throw error;
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
 const updates = createUpdates({
   directory: userData, packaged: app.isPackaged, current: app.getVersion(),
   // Node fetch ignores the Windows system proxy, so on machines where
@@ -122,13 +154,7 @@ const updates = createUpdates({
   // at 0% while the browser (which uses the system proxy) downloads fine.
   // Electron net.fetch goes through Chromium's network stack and honors
   // the system proxy; fall back to Node fetch only if it errors outright.
-  fetchImpl: async (url, options) => {
-    try { return await net.fetch(url, options); }
-    catch (error) {
-      if (options?.signal?.aborted) throw error;
-      return fetch(url, options);
-    }
-  },
+  fetchImpl: multiChannelFetch,
   log: message => log.write(`Updates: ${message}\n`),
   notify: snapshot => {
     if (window && !window.isDestroyed()) window.webContents.send('updates:changed', snapshot);
@@ -353,6 +379,36 @@ function migrationAction() {
   return { label: migrationMessages[locale].title, click: () => migration?.open(),
     enabled: !!migration && migrationAvailable };
 }
+
+// Skill Center account/catalog/run calls proxy through Chromium's network
+// stack (net.fetch) so they follow the machine's proxy setup like the
+// browser does; Python/Node direct egress failed on the user's PC.
+const skillCenterProxy = createSkillCenterProxy({
+  // Every base through both stacks: system-proxy first (browser-like),
+  // direct for no-proxy users, fallback bases for regions where
+  // workers.dev is unreachable. Working channel is remembered.
+  channels: [SKILL_CENTER_ADMIN_BASE, ...SKILL_CENTER_FALLBACK_BASES].flatMap(base => [
+    { name: `system-proxy:${base}`, base, fetchImpl: channelFetch['system-proxy'] },
+    { name: `direct:${base}`, base, fetchImpl: channelFetch.direct },
+  ]),
+  preferredChannel: preferredChannel
+    ? `${preferredChannel}:${SKILL_CENTER_ADMIN_BASE}` : '',
+  onChannelSuccess: name => rememberChannel(name.split(':')[0]),
+  resolveSavedKey: async () => {
+    if (!host?.url) return '';
+    const response = await fetch(`${host.url}/api/skill-center/saved-key`, {
+      headers: { 'X-OpenDirector-Request': '1', 'X-OpenDirector-Desktop-Internal': '1' },
+    });
+    if (!response.ok) return '';
+    const data = await response.json().catch(() => ({}));
+    return typeof data.apiKey === 'string' ? data.apiKey : '';
+  },
+  log: message => log.write(`${message}\n`),
+});
+ipcMain.handle('skill-center:request', (event, payload) => {
+  if (!trusted(event)) throw new Error('Untrusted sender');
+  return skillCenterProxy.request(payload);
+});
 
 ipcMain.handle('updates:snapshot', event => trusted(event) && updates.snapshot());
 ipcMain.handle('updates:check', event => trusted(event) && updates.check());

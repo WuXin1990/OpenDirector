@@ -16,6 +16,11 @@ export interface DesktopBridge {
   setLocale(locale: "zh-CN" | "en-US"): void;
   showMore?(): void;
   updates?: DesktopUpdates;
+  /** Desktop only: Skill Center proxy through the main process network stack. */
+  skillCenter?: {
+    request(payload: { method: string; path: string; token?: string; body?: unknown }):
+      Promise<{ status: number; body: Record<string, unknown> }>;
+  };
   setExporting(active: boolean): void;
   onMigrationDone?(callback: () => void): () => void;
 }

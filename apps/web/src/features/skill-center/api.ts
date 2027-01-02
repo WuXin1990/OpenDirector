@@ -1,7 +1,9 @@
 /**
- * XinGe Skill Center client. All calls go through the local backend
- * bridge (/api/skill-center/*), which forwards to the management
- * backend — the packaged frontend never calls cross-origin directly.
+ * XinGe Skill Center client. In the desktop app, account/catalog/run
+ * calls go through the Electron main process proxy (Chromium network
+ * stack, follows the machine's proxy setup like the browser). The
+ * local Python bridge remains for key-status/test-key and as the
+ * non-desktop fallback.
  *
  * The account token and the user's own XinGeAPI key live only in this
  * computer's local storage. The API key is sent per run so the server can
@@ -77,14 +79,40 @@ export function storeApiKey(apiKey: string): void {
 
 type FetchImpl = typeof fetch;
 
+function desktopProxy() {
+  try { return globalThis.window?.opendirectorDesktop?.skillCenter; }
+  catch { return undefined; }
+}
+
 async function request<T>(
   path: string,
   init: { method?: string; token?: string; body?: unknown } = {},
-  fetchImpl: FetchImpl = (...args) => fetch(...args),
+  fetchImpl?: FetchImpl,
 ): Promise<T> {
+  const proxy = fetchImpl ? undefined : desktopProxy();
+  if (proxy) {
+    let result: { status: number; body: Record<string, unknown> };
+    try {
+      result = await proxy.request({
+        method: init.method || "GET", path,
+        ...(init.token ? { token: init.token } : {}),
+        ...(init.body !== undefined ? { body: init.body } : {}),
+      });
+    } catch (reason) {
+      throw new SkillCenterError("network", 0,
+        `network (IPC ${reason instanceof Error ? reason.message : String(reason)})`);
+    }
+    if (result.status < 200 || result.status >= 300) {
+      const error = (result.body?.error || {}) as { code?: string; message?: string };
+      throw new SkillCenterError(error.code || "request_failed", result.status,
+        error.message || `HTTP ${result.status}`);
+    }
+    return result.body as T;
+  }
+  const impl = fetchImpl || ((...args: Parameters<FetchImpl>) => fetch(...args));
   let response: Response;
   try {
-    response = await fetchImpl(`/api/skill-center${path.replace(/^\/api/, "")}`, {
+    response = await impl(`/api/skill-center${path.replace(/^\/api/, "")}`, {
       method: init.method || "GET",
       headers: {
         "Content-Type": "application/json",
@@ -105,8 +133,23 @@ async function request<T>(
   return payload as T;
 }
 
-export async function fetchSuites(fetchImpl?: FetchImpl): Promise<{ suites: Suite[]; allPriceYuan: number }> {
-  return request("/api/suites", {}, fetchImpl);
+const SUITES_CACHE_KEY = "xinge.skillCenter.suitesCache.v1";
+
+export async function fetchSuites(fetchImpl?: FetchImpl):
+  Promise<{ suites: Suite[]; allPriceYuan: number; cached?: boolean }> {
+  try {
+    const catalog = await request<{ suites: Suite[]; allPriceYuan: number }>("/api/suites", {}, fetchImpl);
+    try { localStorage.setItem(SUITES_CACHE_KEY, JSON.stringify(catalog)); } catch { /* cache best-effort */ }
+    return catalog;
+  } catch (reason) {
+    // Offline/blocked regions still see the last known catalog instead
+    // of an empty grid; account actions still need the server.
+    try {
+      const cached = JSON.parse(localStorage.getItem(SUITES_CACHE_KEY) || "null");
+      if (cached?.suites?.length) return { ...cached, cached: true };
+    } catch { /* no cache */ }
+    throw reason;
+  }
 }
 
 export async function fetchAnnouncements(fetchImpl?: FetchImpl): Promise<Array<{ title?: string; body?: string }>> {
@@ -138,9 +181,21 @@ export async function redeemCode(token: string, code: string, fetchImpl?: FetchI
 
 export async function runShortDrama(
 token: string,
-  input: { text: string; suiteId: string; apiKey: string; model?: string },
+  input: { text: string; suiteId: string; apiKey?: string; model?: string },
   fetchImpl?: FetchImpl,
 ): Promise<RunResult> {
+  if (!fetchImpl && desktopProxy()) {
+    // Main process injects the saved model-settings key when apiKey is
+    // empty, so the key never reaches the renderer.
+    return request<RunResult>("/api/skills/short-drama/runs", {
+      method: "POST", token,
+      body: { input: {
+        text: input.text, suiteId: input.suiteId,
+        ...(input.apiKey ? { apiKey: input.apiKey } : {}),
+        ...(input.model ? { model: input.model } : {}),
+      } },
+    });
+  }
   return runShortDramaLocal(token, input, fetchImpl);
 }
 
