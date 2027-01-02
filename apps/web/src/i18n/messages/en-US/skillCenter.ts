@@ -1,5 +1,6 @@
 /** XinGe Skill Center: account, suite unlocks, and the short-drama pipeline. */
 export const skillCenter = {
+  "skillCenter.cloudSkillDescription": "XinGe cloud suite, runs on server",
   "skillCenter.title": "XinGe Skill Center",
   "skillCenter.subtitle": "Pick a template suite, paste your idea or novel, and generate the script, storyboard, assets, and per-shot video prompts in one run.",
   "skillCenter.open": "Skill Center",

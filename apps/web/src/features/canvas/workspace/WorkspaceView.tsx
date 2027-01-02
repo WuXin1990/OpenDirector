@@ -18,7 +18,6 @@ import { projectDisplayName } from "../projectDisplayName";
 import { persistCurrentDocument } from "../projectManagement";
 import { DesktopSidebar } from "./DesktopSidebar";
 import { SkillCenter } from "../../skill-center/SkillCenter.tsx";
-import { SkillRunPanel } from "../../skill-center/SkillRunPanel.tsx";
 import { loadSkillSession, storeSkillSession, type SkillSession } from "../../skill-center/api.ts";
 import { Background, BackgroundVariant, MiniMap, SelectionMode, ViewportPortal } from "@xyflow/react";
 
@@ -2395,6 +2394,8 @@ export function WorkspaceView({ rt, editingState, editSession, enterCanvas }: {
           onAgentModel={onAgentModel}
           onPrepareReferences={() => persist(historyRef.current.present)}
           onOpenSettings={openModelSettings}
+          onPlaceSkillToCanvas={placeSkillToCanvas}
+          onRenameProject={(name) => void renameCurrentProject(name)}
         />
       )}
 
@@ -2597,11 +2598,6 @@ export function WorkspaceView({ rt, editingState, editSession, enterCanvas }: {
               return document;
             }).then((success) => { if (success) setSkillSession(session); });
           }} />
-      )}
-      {skillSession && skillSession.projectId === doc.id && (
-        <SkillRunPanel session={skillSession} onPlaceToCanvas={placeSkillToCanvas}
-          onRenameProject={(name) => void renameCurrentProject(name)}
-          onClose={() => setSkillSession(null)} />
       )}
       {!ready && (
         <div className="canvas-loading-screen" role="status">

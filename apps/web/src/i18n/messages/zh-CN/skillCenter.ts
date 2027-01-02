@@ -1,5 +1,6 @@
 /** XinGe Skill Center: account, suite unlocks, and the short-drama pipeline. */
 export const skillCenter = {
+  "skillCenter.cloudSkillDescription": "心哥云端整套模板，服务器运行",
   "skillCenter.title": "心哥 Skill 中心",
   "skillCenter.subtitle": "选一套整套模板，贴上灵感或小说，一键跑出剧本、分镜、资产和逐镜视频提示词。",
   "skillCenter.open": "Skill 中心",

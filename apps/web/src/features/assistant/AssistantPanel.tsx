@@ -50,6 +50,8 @@ import {
 } from "./questionAnswerDrafts.ts";
 import { editingText } from "./chatReferenceDOM.ts";
 import { SkillPicker, useSkillCatalog } from "./SkillPicker";
+import { cloudSkillName, useCloudSkill } from "./cloudSkill.tsx";
+import "../skill-center/skill-center.css";
 import { CanvasIcon } from "../canvas/CanvasIcon";
 import { maskSecrets } from "../canvas/secretText.ts";
 import {
@@ -141,6 +143,8 @@ export function AssistantPanel({
   onOpenProject,
   onResolveCanvasLink,
   onFocusLiveCanvasNode,
+  onPlaceSkillToCanvas,
+  onRenameProject,
 }: {
   documentId: string;
   readOnly?: boolean;
@@ -181,6 +185,8 @@ export function AssistantPanel({
   onOpenProject?: (projectId: string, nodeId?: string) => void;
   onResolveCanvasLink?: (link: ChatCanvasLink) => Promise<ChatCanvasLink>;
   onFocusLiveCanvasNode?: (nodeId: string, isCurrent: () => boolean) => Promise<CanvasNodeState>;
+  onPlaceSkillToCanvas?: (title: string, text: string, index: number) => void;
+  onRenameProject?: (name: string) => void;
 }) {
   const t = useT();
   const navigationSequence = useRef(0);
@@ -215,6 +221,21 @@ export function AssistantPanel({
   const assetListAnchor = useRef<HTMLSpanElement>(null);
   const [projectAssetsOpen, setProjectAssetsOpen] = useState(false);
   const skillCatalog = useSkillCatalog(documentId);
+  const cloudSkill = useCloudSkill(documentId, { onPlaceToCanvas: onPlaceSkillToCanvas, onRenameProject });
+  const mergedSkillCatalog = useMemo(() => ({
+    ...skillCatalog,
+    skills: [...cloudSkill.extraSkills, ...skillCatalog.skills],
+  }), [skillCatalog, cloudSkill.extraSkills]);
+  const cloudPreselected = useRef("");
+  useEffect(() => {
+    const session = cloudSkill.session;
+    if (!session || !chat.loaded || cloudPreselected.current === documentId) return;
+    cloudPreselected.current = documentId;
+    editor.current?.setSkill(cloudSkillName({ id: session.suiteId, name: session.suiteName, priceYuan: 0, free: false }));
+    const config = catalog.models.find((m) => m.modelId === session.model);
+    if (config) chat.selectAgent({ modelSelections: { ...value.modelSelections, agent: config.id } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cloudSkill.session, chat.loaded, documentId]);
   const [slashQuery, setSlashQuery] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set());
   const [placing, setPlacing] = useState<string | null>(null);
@@ -673,6 +694,11 @@ export function AssistantPanel({
       return;
     }
     pendingReferences.cancel();
+    if (cloudSkill.start(value.draft, value.skills?.[0])) {
+      chat.setContent(value.skills?.length
+        ? [{ type: "skill", name: value.skills[0] }] : []);
+      return;
+    }
     void chat.send();
   };
 
@@ -768,7 +794,7 @@ export function AssistantPanel({
             </button>
           </div>
         )}
-        {!displayed.messages.length && (
+        {!displayed.messages.length && !cloudSkill.session && (
           <div className="cw-assistant-welcome">
             <div className="cw-assistant-avatar">
               <img src={xingeDirectorLogo} alt="" />
@@ -1026,6 +1052,7 @@ export function AssistantPanel({
           </article>
         );
         })}
+        {cloudSkill.element}
       </div>
       {!browsing && <div className={`cw-assistant-composer-area${chat.editing ? " is-editing" : ""}`}>
         {chat.editing && (
@@ -1375,7 +1402,7 @@ export function AssistantPanel({
             />
             <SkillPicker
               projectId={documentId}
-              catalog={skillCatalog}
+              catalog={mergedSkillCatalog}
               selected={value.skills ?? []}
               slashQuery={slashQuery}
               disabled={locked || Boolean(answerScope) || currentRuntime?.supportsSkills === false}
