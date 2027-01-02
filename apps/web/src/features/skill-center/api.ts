@@ -1,6 +1,7 @@
 /**
- * XinGe Skill Center client for the management backend
- * (https://xinge-admin.wuxin860960.workers.dev).
+ * XinGe Skill Center client. All calls go through the local backend
+ * bridge (/api/skill-center/*), which forwards to the management
+ * backend — the packaged frontend never calls cross-origin directly.
  *
  * The account token and the user's own XinGeAPI key live only in this
  * computer's local storage. The API key is sent per run so the server can
@@ -83,10 +84,11 @@ async function request<T>(
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetchImpl(`${SKILL_CENTER_API_BASE}${path}`, {
+    response = await fetchImpl(`/api/skill-center${path.replace(/^\/api/, "")}`, {
       method: init.method || "GET",
       headers: {
         "Content-Type": "application/json",
+        "X-OpenDirector-Request": "1",
         ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
       },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
@@ -135,16 +137,11 @@ export async function redeemCode(token: string, code: string, fetchImpl?: FetchI
 }
 
 export async function runShortDrama(
-  token: string,
+token: string,
   input: { text: string; suiteId: string; apiKey: string; model?: string },
   fetchImpl?: FetchImpl,
 ): Promise<RunResult> {
-  const data = await request<{ run: RunResult }>("/api/skills/short-drama/runs", {
-    method: "POST",
-    token,
-    body: { input: { text: input.text, suiteId: input.suiteId, apiKey: input.apiKey, ...(input.model ? { model: input.model } : {}) } },
-  }, fetchImpl);
-  return data.run;
+  return runShortDramaLocal(token, input, fetchImpl);
 }
 
 export function isSuiteUnlocked(suite: Suite, entitlements: string[], all: boolean): boolean {

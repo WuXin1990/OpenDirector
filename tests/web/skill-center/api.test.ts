@@ -42,7 +42,7 @@ test("catalog loads without login and unlock state resolves free/single/all", as
     },
   }));
   const catalog = await fetchSuites(impl);
-  assert.equal(calls[0].url, `${SKILL_CENTER_API_BASE}/api/suites`);
+  assert.equal(calls[0].url, "/api/skill-center/suites");
   assert.equal(catalog.allPriceYuan, 399);
   const [base, paid] = catalog.suites;
   assert.equal(isSuiteUnlocked(base, [], false), true);
@@ -63,12 +63,11 @@ test("run sends token and the user's own api key, returns step outputs", async (
       },
     },
   }));
-  const run = await runShortDrama("tok", { text: "灵感", suiteId: "base", apiKey: "sk-test" }, impl);
+  const run = await runShortDrama("tok", { token: "tok", text: "灵感", suiteId: "base", apiKey: "sk-test" }, impl);
   assert.equal(run.output?.stepOutputs?.script, "剧本");
-  const headers = calls[0].init.headers as Record<string, string>;
-  assert.equal(headers.Authorization, "Bearer tok");
+  assert.equal(calls[0].url, "/api/skill-center/run");
   const body = JSON.parse(String(calls[0].init.body));
-  assert.deepEqual(body.input, { text: "灵感", suiteId: "base", apiKey: "sk-test" });
+  assert.deepEqual(body, { token: "tok", text: "灵感", suiteId: "base", apiKey: "sk-test" });
 });
 
 test("locked suite and missing key map to guided error keys", async () => {

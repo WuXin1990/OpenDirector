@@ -8,7 +8,7 @@ the user does not type it twice. A manually entered key is only forwarded
 per request and never stored.
 """
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -99,5 +99,58 @@ def skill_center_routes(model_configs):
         except ValueError:
             return _error(502, 'network', '服务器响应异常，请稍后重试。')
         return JSONResponse(status_code=response.status_code, content=body)
+
+
+    # ---- Account/catalog proxy -------------------------------------------
+    # The packaged frontend only talks to this local backend; forwarding
+    # here avoids CSP/CORS/proxy issues with direct cross-origin calls
+    # from the desktop shell. Only fixed allowlisted paths are forwarded.
+    async def _forward(method, path, request, body=None):
+        headers = {}
+        auth = request.headers.get('authorization')
+        if auth:
+            headers['Authorization'] = auth
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=15)) as client:
+                response = await client.request(
+                    method, f'{ADMIN_BASE}{path}', json=body, headers=headers)
+        except httpx.HTTPError:
+            return _error(502, 'network', '连不上服务器，请检查网络后重试。')
+        try:
+            payload = response.json()
+        except ValueError:
+            return _error(502, 'network', '服务器响应异常，请稍后重试。')
+        return JSONResponse(status_code=response.status_code, content=payload)
+
+    @router.get('/api/skill-center/suites')
+    async def suites(request: Request):
+        return await _forward('GET', '/api/suites', request)
+
+    @router.get('/api/skill-center/announcements')
+    async def announcements(request: Request):
+        return await _forward('GET', '/api/announcements?app=director', request)
+
+    @router.post('/api/skill-center/auth/register')
+    async def register(request: Request):
+        return await _forward('POST', '/api/auth/register', request,
+                              await request.json())
+
+    @router.post('/api/skill-center/auth/login')
+    async def login(request: Request):
+        return await _forward('POST', '/api/auth/login', request,
+                              await request.json())
+
+    @router.get('/api/skill-center/me')
+    async def me(request: Request):
+        return await _forward('GET', '/api/me', request)
+
+    @router.get('/api/skill-center/entitlements')
+    async def entitlements(request: Request):
+        return await _forward('GET', '/api/entitlements', request)
+
+    @router.post('/api/skill-center/redeem')
+    async def redeem(request: Request):
+        return await _forward('POST', '/api/redeem', request,
+                              await request.json())
 
     return router

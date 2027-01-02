@@ -1,4 +1,5 @@
 import { WorkspaceSettings } from "./WorkspaceSettings";
+import "./settings.css";
 import { useLayoutEffect, useRef, useState } from "react";
 import { CanvasIcon } from "./CanvasIcon";
 import { UpdatePanel } from "./DesktopUpdates";
