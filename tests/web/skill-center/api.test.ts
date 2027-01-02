@@ -63,7 +63,7 @@ test("run sends token and the user's own api key, returns step outputs", async (
       },
     },
   }));
-  const run = await runShortDrama("tok", { token: "tok", text: "灵感", suiteId: "base", apiKey: "sk-test" }, impl);
+  const run = await runShortDrama("tok", { text: "灵感", suiteId: "base", apiKey: "sk-test" }, impl);
   assert.equal(run.output?.stepOutputs?.script, "剧本");
   assert.equal(calls[0].url, "/api/skill-center/run");
   const body = JSON.parse(String(calls[0].init.body));
