@@ -189,6 +189,8 @@ export function UpdatePanel({ onClose }: {
           {snapshot.install.phase === "restarting" && t("updates.installRestarting")}
           {snapshot.install.phase === "failed" && snapshot.install.error &&
             t(`updates.installFailed.${snapshot.install.error}`)}
+          {snapshot.install.phase === "failed" && snapshot.install.errorDetail &&
+            <span className="cw-update-install-detail"> ({snapshot.install.errorDetail})</span>}
           {(snapshot.install.phase === "downloading" || snapshot.install.phase === "extracting") &&
             snapshot.install.progress !== null && (
               <progress max={100} value={snapshot.install.progress} />

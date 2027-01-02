@@ -76,7 +76,7 @@ export function createUpdates({
   let prefs = { automatic: packaged, skipped: null };
   let checks = { lastSuccess: null, cache: null, failure: null };
   let offer = { status: 'idle', latest: null, compatible: null, notes: '', package: null };
-  let installState = { phase: 'idle', progress: null, error: null, version: null };
+  let installState = { phase: 'idle', progress: null, error: null, errorDetail: null, version: null };
   let installing;
   let preferenceError = false;
   let cacheError = false;
@@ -242,7 +242,7 @@ export function createUpdates({
       }
       const pkg = offer.package;
       installing = (async () => {
-        setInstall({ phase: 'downloading', progress: 0, error: null, version: pkg.version });
+        setInstall({ phase: 'downloading', progress: 0, error: null, errorDetail: null, version: pkg.version });
         try {
           const plan = await prepareInstall({
             package: pkg, dataDir: directory, appDir: installConfig.appDir,
@@ -255,7 +255,7 @@ export function createUpdates({
           const code = ['download', 'checksum', 'extract', 'storage', 'invalid'].includes(error.code)
             ? error.code : 'storage';
           log('Update install failed: ' + code + ' ' + error.message);
-          setInstall({ phase: 'failed', progress: null, error: code });
+          setInstall({ phase: 'failed', progress: null, error: code, errorDetail: `${error.code ?? code}: ${error.message}`.slice(0, 300) });
         } finally {
           installing = null;
         }

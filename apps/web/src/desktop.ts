@@ -58,6 +58,7 @@ export interface UpdateSnapshot {
     phase: "idle" | "downloading" | "verifying" | "extracting" | "ready" | "restarting" | "failed";
     progress: number | null;
     error: "download" | "checksum" | "extract" | "storage" | "invalid" | "unsupported" | null;
+    errorDetail?: string | null;
     version: string | null;
   };
 }

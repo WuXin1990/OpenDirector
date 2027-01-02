@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import {
-  cp, mkdir, open, readdir, readFile, rename, rm, stat, writeFile,
+  appendFile, cp, mkdir, open, readdir, readFile, rename, rm, stat, writeFile,
 } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { inflateRaw } from 'node:zlib';
@@ -250,6 +250,20 @@ function zip64Value(extra, needed) {
 // unzip tool, full control over entry validation, CRC and size checks.
 // Electron folder packages are plain deflated trees, which is all the
 // official release zip contains.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Antivirus scans freshly extracted exe/dll files and briefly locks them;
+// a single write attempt then fails the whole update as a vague storage
+// error. Retry lock-class errors before giving up.
+export async function writeFileWithRetry(path, content, { attempts = 15, waitMs = 1000, writeImpl = writeFile } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try { await writeImpl(path, content); return; }
+    catch (error) {
+      if (attempt >= attempts || !['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error;
+      await sleep(waitMs);
+    }
+  }
+}
+
 export async function extractZip(zipPath, destination, { onProgress = () => {} } = {}) {
   const handle = await open(zipPath, 'r');
   try {
@@ -377,7 +391,7 @@ export async function extractZip(zipPath, destination, { onProgress = () => {} }
         throw updateFailure('extract', `Package entry failed its integrity check: ${entry.name}`);
       }
       await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, content);
+      await writeFileWithRetry(target, content);
       doneBytes += entry.size;
       onProgress(doneBytes, totalBytes);
     }
@@ -490,14 +504,22 @@ export async function prepareInstall({
     zipPath, logPath: join(updateRoot, 'update.log'),
     scriptPath: join(updateRoot, `updater-${pkg.version}.ps1`),
   };
+  const logLine = async message => {
+    await mkdir(updateRoot, { recursive: true }).catch(() => {});
+    await appendFile(plan.logPath,
+      `${new Date().toISOString()} prepare ${pkg.version}: ${message}\n`).catch(() => {});
+  };
+  await logLine('started');
   try {
     const marker = JSON.parse(await readFile(markerPath, 'utf8'));
     const exe = await stat(join(stagedDir, exeName)).catch(() => null);
     if (marker.version === pkg.version && marker.zip === pkg.zip.name && exe?.isFile() && exe.size > 0) {
+      await logLine('reusing prepared package');
       onPhase('ready', 100);
       return plan;
     }
   } catch { /* not prepared yet: fall through to a fresh download */ }
+  try {
 
   // Keep only this version's staging; older staging/backups belong to a
   // version that is already running (or was abandoned) and only eat disk.
@@ -538,11 +560,16 @@ export async function prepareInstall({
   if (!exe?.isFile() || exe.size === 0) {
     throw updateFailure('extract', `Downloaded package does not contain ${exeName}`);
   }
-  await writeFile(markerPath, JSON.stringify({
+  await writeFileWithRetry(markerPath, JSON.stringify({
     version: pkg.version, zip: pkg.zip.name, sha256: actual, preparedAt: new Date().toISOString(),
   }));
+  await logLine('ready');
   onPhase('ready', 100);
   return plan;
+  } catch (error) {
+    await logLine(`failed [${error.code ?? 'unknown'}] ${error.message}${error.path ? ' path=' + error.path : ''}`);
+    throw error;
+  }
 }
 
 // PowerShell mirror of applyStagedUpdate, generated as ASCII-only text (the
@@ -637,7 +664,9 @@ export function updaterScript() {
 // passed verbatim.
 export async function launchUpdater(plan, { waitPid, spawnImpl = spawn } = {}) {
   await mkdir(dirname(plan.scriptPath), { recursive: true });
-  await writeFile(plan.scriptPath, updaterScript(), 'utf8');
+  await appendFile(plan.logPath,
+    `${new Date().toISOString()} launching updater for ${plan.version}, waiting for pid ${waitPid}\n`).catch(() => {});
+  await writeFileWithRetry(plan.scriptPath, updaterScript());
   const child = spawnImpl('powershell.exe', [
     '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
     '-File', plan.scriptPath,
@@ -649,6 +678,10 @@ export async function launchUpdater(plan, { waitPid, spawnImpl = spawn } = {}) {
     '-LogPath', plan.logPath,
     '-ZipPath', plan.zipPath ?? '',
   ], { detached: true, stdio: 'ignore', windowsHide: true });
+  child.on?.('error', error => {
+    appendFile(plan.logPath,
+      `${new Date().toISOString()} updater spawn failed: ${error.message}\n`).catch(() => {});
+  });
   child.unref?.();
   return child;
 }
