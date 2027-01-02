@@ -840,6 +840,14 @@ export function WorkspaceView({ rt, editingState, editSession, enterCanvas }: {
 
   const desktop = !!window.opendirectorDesktop;
   const [skillCenterOpen, setSkillCenterOpen] = useState(false);
+  const closeSkillCenter = useCallback(() => setSkillCenterOpen(false), []);
+  const skillPlaceRef = useRef({ center, addNode });
+  skillPlaceRef.current = { center, addNode };
+  const placeSkillToCanvas = useCallback((title: string, text: string, index: number) => {
+    const { center: getCenter, addNode: add } = skillPlaceRef.current;
+    const origin = getCenter();
+    add("text", { x: origin.x + index * 340, y: origin.y }, { title, text });
+  }, []);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(() => {
     try { return desktop && localStorage.getItem("opendirector.desktop.sidebar.v1") === "open"; }
     catch { return false; }
@@ -2572,13 +2580,7 @@ export function WorkspaceView({ rt, editingState, editSession, enterCanvas }: {
         />
       )}
       {skillCenterOpen && (
-        <SkillCenter
-          onClose={() => setSkillCenterOpen(false)}
-          onPlaceToCanvas={(title, text, index) => {
-            const origin = center();
-            addNode("text", { x: origin.x + index * 340, y: origin.y }, { title, text });
-          }}
-        />
+        <SkillCenter onClose={closeSkillCenter} onPlaceToCanvas={placeSkillToCanvas} />
       )}
       {!ready && (
         <div className="canvas-loading-screen" role="status">
