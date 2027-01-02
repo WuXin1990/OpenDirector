@@ -150,7 +150,7 @@ export function createUpdates({
 
   async function refresh() {
     try {
-      const pages = await fetchReleases(sessionPages);
+      const pages = await fetchReleases(sessionPages, { fetchImpl });
       offer = selectRelease(pages, current, platform, arch);
       sessionPages = pages;
       const cache = pages.map(page => ({ ...page, etag: null }));

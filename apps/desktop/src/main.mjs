@@ -117,6 +117,18 @@ const folderForm = app.isPackaged && process.platform === 'win32' &&
 let pendingUpdatePlan = null;
 const updates = createUpdates({
   directory: userData, packaged: app.isPackaged, current: app.getVersion(),
+  // Node fetch ignores the Windows system proxy, so on machines where
+  // direct egress to the mirror/GitHub is blocked the update download sits
+  // at 0% while the browser (which uses the system proxy) downloads fine.
+  // Electron net.fetch goes through Chromium's network stack and honors
+  // the system proxy; fall back to Node fetch only if it errors outright.
+  fetchImpl: async (url, options) => {
+    try { return await net.fetch(url, options); }
+    catch (error) {
+      if (options?.signal?.aborted) throw error;
+      return fetch(url, options);
+    }
+  },
   log: message => log.write(`Updates: ${message}\n`),
   notify: snapshot => {
     if (window && !window.isDestroyed()) window.webContents.send('updates:changed', snapshot);

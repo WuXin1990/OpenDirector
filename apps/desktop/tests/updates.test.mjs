@@ -50,6 +50,16 @@ async function setup(t) {
   return { launch, clock, requests, events, directory };
 }
 
+test('update check uses the injected fetch (Electron net.fetch honors the system proxy)', async t => {
+  const { launch, requests } = await setup(t);
+  let injected = 0;
+  const app = await launch({ fetchImpl: async () => { injected += 1; return feed(); } });
+  const state = await app.check();
+  assert.equal(injected, 1);
+  assert.equal(requests.callCount(), 0);
+  assert.equal(state.latest, '0.1.8');
+});
+
 test('startup check, shared manual check, hourly cadence, restart, sleep and clock correction', async t => {
   const { launch, clock, requests, events } = await setup(t);
   const first = await launch();
