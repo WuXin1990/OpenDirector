@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../backend/api";
 import { conversation, conversationIsEmpty, saveChatDraft } from "../../backend/chat";
 import { draftOf } from "../../backend/chatDrafts";
@@ -110,6 +110,7 @@ export default function Home({ onEnter }: { onEnter: (entry: HomeEntry) => void 
   const running = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [skillOpen, setSkillOpen] = useState(false);
+  const closeSkill = useCallback(() => setSkillOpen(false), []);
   const modelCatalog = useBackendModels("");
   const theme = useTheme();
 
@@ -198,6 +199,6 @@ export default function Home({ onEnter }: { onEnter: (entry: HomeEntry) => void 
         onClose={() => setSettingsOpen(false)} />
     </Suspense>
   )}
-  {skillOpen && <SkillCenter onClose={() => setSkillOpen(false)} />}
+  {skillOpen && <SkillCenter onClose={closeSkill} />}
   </>;
 }

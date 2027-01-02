@@ -69,7 +69,7 @@ const SuiteGrid = memo(function SuiteGrid({ suites, entitlements, allUnlocked, s
   );
 });
 
-export function SkillCenter({ onClose, onPlaceToCanvas }: {
+export const SkillCenter = memo(function SkillCenter({ onClose, onPlaceToCanvas }: {
   onClose: () => void;
   onPlaceToCanvas?: (title: string, text: string, index: number) => void;
 }) {
@@ -102,6 +102,7 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
   const apiKeyRef = useRef<HTMLInputElement>(null);
   const modelRef = useRef<HTMLSelectElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const searchTimerRef = useRef<number>(0);
 
   const showError = useCallback((reason: unknown) => {
     if (reason instanceof SkillCenterError) {
@@ -364,9 +365,9 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
             <>
               <p className="cw-skill-center-hint">{t("skillCenter.loginHint")}</p>
               <div className="cw-skill-center-row">
-                <input ref={emailRef} type="email" autoComplete="email" placeholder={t("skillCenter.email")}
+                <input ref={emailRef} type="email" autoComplete="email" spellCheck={false} autoCorrect="off" autoCapitalize="none" placeholder={t("skillCenter.email")}
                   aria-label={t("skillCenter.email")} />
-                <input ref={passwordRef} type="password" autoComplete="current-password"
+                <input ref={passwordRef} type="password" autoComplete="current-password" spellCheck={false} autoCorrect="off" autoCapitalize="none"
                   placeholder={t("skillCenter.password")} aria-label={t("skillCenter.password")} />
                 <button type="button" disabled={Boolean(busy)} onClick={() => void authenticate("login")}>{t("skillCenter.login")}</button>
                 <button type="button" disabled={Boolean(busy)} onClick={() => void authenticate("register")}>{t("skillCenter.register")}</button>
@@ -390,9 +391,14 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
                 </button>
               ))}
             </div>
-            <input type="search" value={query} placeholder={t("skillCenter.searchSuites")}
+            <input type="search" defaultValue="" spellCheck={false} autoCorrect="off" autoCapitalize="none"
+              placeholder={t("skillCenter.searchSuites")}
               aria-label={t("skillCenter.searchSuites")}
-              onChange={(event) => setQuery(event.target.value)} />
+              onChange={(event) => {
+                const value = event.target.value;
+                window.clearTimeout(searchTimerRef.current);
+                searchTimerRef.current = window.setTimeout(() => setQuery(value), 180);
+              }} />
           </div>
           {!suitesLoaded
             ? <p className="cw-skill-center-hint">{t("skillCenter.loading")}</p>
@@ -402,7 +408,7 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
                 onSelect={setSelectedSuite} />
             )}
           <div className="cw-skill-center-row">
-            <input ref={redeemRef} placeholder={t("skillCenter.redeemPlaceholder")}
+            <input ref={redeemRef} spellCheck={false} autoCorrect="off" autoCapitalize="none" placeholder={t("skillCenter.redeemPlaceholder")}
               aria-label={t("skillCenter.redeem")} />
             <button type="button" disabled={Boolean(busy)} onClick={() => void redeem()}>
               {t("skillCenter.redeemButton")}
@@ -508,4 +514,4 @@ export function SkillCenter({ onClose, onPlaceToCanvas }: {
       </div>
     </div>
   );
-}
+});

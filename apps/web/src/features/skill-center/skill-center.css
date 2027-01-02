@@ -12,6 +12,7 @@
   background: rgba(8, 10, 16, 0.62);
 }
 .cw-skill-center {
+  contain: layout paint;
   width: min(880px, 100%);
   border-radius: 16px;
   padding: 24px 28px 28px;
@@ -199,3 +200,6 @@
   font: inherit;
 }
 .cw-skill-center-model-label { font-size: 13px; opacity: 0.85; }
+
+.cw-skill-center-grid { content-visibility: auto; contain-intrinsic-size: auto 320px; }
+.cw-skill-center input, .cw-skill-center textarea { text-rendering: optimizeSpeed; }
