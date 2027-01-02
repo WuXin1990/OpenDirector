@@ -199,7 +199,10 @@ export async function proxyRequest(request, host, fetcher, playback) {
   const target = new URL(path, host.url);
   if (target.origin !== new URL(host.url).origin) return new Response(null, { status: 403 });
   const headers = new Headers(request.headers);
-  for (const name of ['host', 'origin', 'cookie', 'authorization', 'connection', 'content-length']) headers.delete(name);
+  for (const name of ['host', 'origin', 'cookie', 'connection', 'content-length']) headers.delete(name);
+  // The Skill Center account token rides in Authorization to the local
+  // bridge only; stripping it made every logged-in call unauthorized.
+  if (!incoming.pathname.startsWith('/api/skill-center/')) headers.delete('authorization');
   if (video) {
     headers.set('X-OpenDirector-Request', '1');
     headers.set('Accept-Encoding', 'identity');

@@ -16,6 +16,11 @@ import HomePage from "./HomePage";
 import { useBackendModels } from "../../backend/models";
 import { useTheme } from "../canvas/theme";
 import { SkillCenter } from "../skill-center/SkillCenter";
+// SettingsDialog is lazy here; without these imports Vite puts
+// settings.css in the CanvasWorkspace chunk and the home settings
+// dialog renders unstyled (no container, overlapping content).
+import "../canvas/themes.css";
+import "../canvas/settings.css";
 
 const SettingsDialog = lazy(() =>
   import("../canvas/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),

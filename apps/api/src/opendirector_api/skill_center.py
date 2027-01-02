@@ -7,6 +7,9 @@ key is reused here on the local backend so the frontend never sees it and
 the user does not type it twice. A manually entered key is only forwarded
 per request and never stored.
 """
+import os
+from urllib.request import getproxies
+
 import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -14,6 +17,45 @@ from pydantic import BaseModel, Field
 
 ADMIN_BASE = 'https://xinge-admin.wuxin860960.workers.dev'
 XINGE_API_BASE = 'https://xingeapi.traesite.cn/v1'
+
+
+def _proxy_candidates():
+    """Direct first, then the OS system proxy.
+
+    Python does not read the Windows system proxy (registry) by itself,
+    while the browser does — on networks where workers.dev is only
+    reachable through that proxy, direct calls fail with 'network'
+    even though the same URL opens fine in Chrome. getproxies() reads
+    the registry on Windows and env vars elsewhere. trust_env=False
+    below also stops malformed proxy env vars from crashing httpx
+    client construction (InvalidURL is not an HTTPError).
+    """
+    candidates = [None]
+    try:
+        proxies = getproxies()
+    except Exception:
+        proxies = {}
+    for key in ('https', 'http', 'all'):
+        value = proxies.get(key)
+        if value and value not in candidates:
+            candidates.append(value)
+    for key in ('HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy'):
+        value = os.environ.get(key)
+        if value and value not in candidates:
+            candidates.append(value)
+    return candidates
+
+
+async def _request(method, url, *, timeout, headers=None, json=None):
+    last_error = None
+    for proxy in _proxy_candidates():
+        try:
+            async with httpx.AsyncClient(
+                    timeout=timeout, trust_env=False, proxy=proxy) as client:
+                return await client.request(method, url, headers=headers, json=json)
+        except Exception as error:  # HTTPError, InvalidURL, proxy errors
+            last_error = error
+    raise last_error
 
 
 class SkillRunInput(BaseModel):
@@ -55,11 +97,11 @@ def skill_center_routes(model_configs):
         if not key:
             return _error(400, 'api_key_required', '还没填心哥API Key。')
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=10)) as client:
-                response = await client.get(
-                    f'{XINGE_API_BASE}/models',
-                    headers={'Authorization': f'Bearer {key}'})
-        except httpx.HTTPError:
+            response = await _request(
+                'GET', f'{XINGE_API_BASE}/models',
+                timeout=httpx.Timeout(30, connect=10),
+                headers={'Authorization': f'Bearer {key}'})
+        except Exception:
             return _error(502, 'network', '连不上心哥API，请检查网络后重试。')
         if response.status_code in (401, 403):
             return _error(401, 'api_key_invalid', 'API Key 无效，请检查后重新粘贴。')
@@ -87,12 +129,11 @@ def skill_center_routes(model_configs):
         try:
             # Five pipeline steps with large template instructions can take
             # several minutes; keep the local bridge patient.
-            async with httpx.AsyncClient(timeout=httpx.Timeout(900, connect=15)) as client:
-                response = await client.post(
-                    f'{ADMIN_BASE}/api/skills/short-drama/runs',
-                    json=payload,
-                    headers={'Authorization': f'Bearer {value.token}'})
-        except httpx.HTTPError:
+            response = await _request(
+                'POST', f'{ADMIN_BASE}/api/skills/short-drama/runs',
+                timeout=httpx.Timeout(900, connect=15), json=payload,
+                headers={'Authorization': f'Bearer {value.token}'})
+        except Exception:
             return _error(502, 'network', '连不上服务器，请检查网络后重试。')
         try:
             body = response.json()
@@ -111,10 +152,10 @@ def skill_center_routes(model_configs):
         if auth:
             headers['Authorization'] = auth
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=15)) as client:
-                response = await client.request(
-                    method, f'{ADMIN_BASE}{path}', json=body, headers=headers)
-        except httpx.HTTPError:
+            response = await _request(
+                method, f'{ADMIN_BASE}{path}',
+                timeout=httpx.Timeout(60, connect=15), json=body, headers=headers)
+        except Exception:
             return _error(502, 'network', '连不上服务器，请检查网络后重试。')
         try:
             payload = response.json()
