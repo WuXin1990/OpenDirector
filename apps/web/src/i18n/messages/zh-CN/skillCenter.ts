@@ -86,6 +86,7 @@ export const skillCenter = {
   "skillCenter.keyTestOk": "连接成功，可用模型 {count} 个，已填入模型下拉。",
   "skillCenter.keyTested": "已验证",
   "skillCenter.modelDefault": "默认模型（推荐）",
+  "skillCenter.modelRecommended": "推荐",
   "skillCenter.keyMissingHint": "还没配置 Key：可以先去设置→模型接入里填心哥API，这里会自动复用；也可以直接在上方粘贴 Key 并测试连接。",
   "skillCenter.notice.cachedCatalog": "网络暂时连不上服务器，先显示上次缓存的套系目录；登录、解锁和开跑需要网络恢复。",
 } as const;

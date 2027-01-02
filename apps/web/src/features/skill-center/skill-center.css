@@ -190,14 +190,57 @@
 }
 .cw-skill-center-keybox .cw-skill-center-row + .cw-skill-center-row { margin-top: 8px; }
 .cw-skill-center-keyok { color: #a9e8c0; font-weight: 600; font-size: 13px; }
-.cw-skill-center select {
-  flex: 1 1 200px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 8px;
-  padding: 9px 12px;
-  background: rgba(255, 255, 255, 0.05);
-  color: inherit;
-  font: inherit;
+/* Custom dark model dropdown (native select renders white on Windows). */
+.cw-skill-center-modelbox { position: relative; flex: 1 1 220px; min-width: 200px; }
+.cw-skill-center-modelbtn {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.cw-skill-center-modelcaret { opacity: 0.7; font-size: 12px; }
+.cw-skill-center-modellist {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  max-height: 280px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 10px;
+  background: #1d212b;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+.cw-skill-center-modellist button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+}
+.cw-skill-center-modellist button:hover { background: rgba(255, 255, 255, 0.09); }
+.cw-skill-center-modellist button.is-selected {
+  background: rgba(232, 182, 76, 0.18);
+  color: #f3cd7a;
+  font-weight: 700;
+}
+.cw-skill-center-modelbadge {
+  border: 1px solid rgba(232, 182, 76, 0.6);
+  border-radius: 999px;
+  padding: 0 7px;
+  font-size: 11px;
+  color: #e8b64c;
 }
 .cw-skill-center-model-label { font-size: 13px; opacity: 0.85; }
 

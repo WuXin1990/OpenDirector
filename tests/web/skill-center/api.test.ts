@@ -113,3 +113,19 @@ test("local run bridge omits api key when reusing saved settings key", async () 
   assert.equal(body.apiKey, undefined);
   assert.equal(body.token, "tok");
 });
+
+import { filterChatModels } from "../../../apps/web/src/features/skill-center/api.ts";
+
+test("model picker keeps chat models only, default pinned first", () => {
+  const catalog = [
+    "sd-2.5-flash-480p", "gpt-6-astra", "dr-2.5-m-720p", "mj-2.6-m",
+    "claude-sonnet-5", "claude-sonnet-4-6", "gpt-image-2-特价",
+    "seedance-2.0", "xinyao-2.0-720p-TI", "j-2.5-720", "deepseek-v4",
+    "claude-sonnet-4-6",
+  ];
+  assert.deepEqual(filterChatModels(catalog), [
+    "claude-sonnet-4-6", "claude-sonnet-5", "deepseek-v4", "gpt-6-astra",
+  ]);
+  // Unknown catalog: media-filtered fallback, never empty.
+  assert.deepEqual(filterChatModels(["foo-1", "bar-video"]), ["foo-1"]);
+});

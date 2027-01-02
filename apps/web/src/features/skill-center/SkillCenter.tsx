@@ -11,7 +11,9 @@ import {
   fetchEntitlements,
   fetchKeyStatus,
   fetchMe,
+  DEFAULT_CHAT_MODEL,
   fetchSuites,
+  filterChatModels,
   filterSuites,
   isSuiteUnlocked,
   loadStoredApiKey,
@@ -100,7 +102,9 @@ export const SkillCenter = memo(function SkillCenter({ onClose, onPlaceToCanvas 
   const passwordRef = useRef<HTMLInputElement>(null);
   const redeemRef = useRef<HTMLInputElement>(null);
   const apiKeyRef = useRef<HTMLInputElement>(null);
-  const modelRef = useRef<HTMLSelectElement>(null);
+  const [selectedModel, setSelectedModel] = useState("");
+  const [modelOpen, setModelOpen] = useState(false);
+  const modelBoxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const searchTimerRef = useRef<number>(0);
 
@@ -143,7 +147,7 @@ export const SkillCenter = memo(function SkillCenter({ onClose, onPlaceToCanvas 
         setAllPriceYuan(catalog.allPriceYuan || 399);
         setAnnouncements(notices);
         setSavedKey(keyStatus);
-        if (keyStatus.configured) setKeyModels(keyStatus.models);
+        if (keyStatus.configured) setKeyModels(filterChatModels(keyStatus.models));
       } catch (reason) {
         if (active) showError(reason);
       } finally {
@@ -172,8 +176,17 @@ export const SkillCenter = memo(function SkillCenter({ onClose, onPlaceToCanvas 
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
+    const onPointer = (event: MouseEvent) => {
+      if (modelBoxRef.current && !modelBoxRef.current.contains(event.target as Node)) {
+        setModelOpen(false);
+      }
+    };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onPointer);
+    };
   }, [onClose]);
 
   const authenticate = async (mode: "login" | "register") => {
@@ -235,10 +248,11 @@ export const SkillCenter = memo(function SkillCenter({ onClose, onPlaceToCanvas 
     try {
       const key = useManualKey || !savedKey.configured ? manualKey() : "";
       const result = await testApiKey(key);
-      setKeyModels(result.models);
+      const chatModels = filterChatModels(result.models);
+      setKeyModels(chatModels);
       setKeyTested(true);
       if (key) storeApiKey(key);
-      setNotice(t("skillCenter.keyTestOk", { count: result.models.length }));
+      setNotice(t("skillCenter.keyTestOk", { count: chatModels.length }));
     } catch (reason) {
       showError(reason);
     } finally {
@@ -275,7 +289,7 @@ export const SkillCenter = memo(function SkillCenter({ onClose, onPlaceToCanvas 
         text: inputRef.current?.value || "",
         suiteId: selectedSuite,
         apiKey: key || undefined,
-        model: modelRef.current?.value || undefined,
+        model: selectedModel || undefined,
       });
       setRun(result);
     } catch (reason) {
@@ -440,11 +454,45 @@ export const SkillCenter = memo(function SkillCenter({ onClose, onPlaceToCanvas 
             </div>
           )}
           <div className="cw-skill-center-row">
-            <label className="cw-skill-center-model-label" htmlFor="skill-center-model">{t("skillCenter.model")}</label>
-            <select id="skill-center-model" ref={modelRef} aria-label={t("skillCenter.model")}>
-              <option value="">{t("skillCenter.modelDefault")}</option>
-              {keyModels.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
+            <span className="cw-skill-center-model-label">{t("skillCenter.model")}</span>
+            <div className="cw-skill-center-modelbox" ref={modelBoxRef}>
+              <button type="button" className="cw-skill-center-modelbtn"
+                aria-haspopup="listbox" aria-expanded={modelOpen}
+                aria-label={t("skillCenter.model")}
+                onClick={() => setModelOpen(!modelOpen)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setModelOpen(false);
+                }}>
+                <span>{selectedModel || t("skillCenter.modelDefault")}</span>
+                <span aria-hidden="true" className="cw-skill-center-modelcaret">▾</span>
+              </button>
+              {modelOpen && (
+                <ul className="cw-skill-center-modellist" role="listbox"
+                  aria-label={t("skillCenter.model")}>
+                  <li role="option" aria-selected={selectedModel === ""}>
+                    <button type="button"
+                      className={selectedModel === "" ? "is-selected" : ""}
+                      onClick={() => { setSelectedModel(""); setModelOpen(false); }}>
+                      {t("skillCenter.modelDefault")}
+                    </button>
+                  </li>
+                  {keyModels.map((item) => (
+                    <li key={item} role="option" aria-selected={selectedModel === item}>
+                      <button type="button"
+                        className={selectedModel === item ? "is-selected" : ""}
+                        onClick={() => { setSelectedModel(item); setModelOpen(false); }}>
+                        {item}
+                        {item === DEFAULT_CHAT_MODEL && (
+                          <span className="cw-skill-center-modelbadge">
+                            {t("skillCenter.modelRecommended")}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
             <button type="button" disabled={busy === "testKey"} onClick={() => void testKey()}>
               {busy === "testKey" ? t("skillCenter.testingKey") : t("skillCenter.testKey")}
             </button>

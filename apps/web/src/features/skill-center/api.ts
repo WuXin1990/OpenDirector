@@ -259,6 +259,35 @@ async function localRequest<T>(path: string, body?: unknown, fetchImpl?: FetchIm
   return payload as T;
 }
 
+/** Server-side default chat model for skill runs (executor default). */
+export const DEFAULT_CHAT_MODEL = "claude-sonnet-4-6";
+
+const MEDIA_MODEL_PATTERN =
+  /(image|video|audio|speech|tts|voice|music|seedance|kling|veo|sora|runway|pika|hailuo|flux|dall|imagen|midjourney|wan\d|hunyuan-video|cogvideo|happyhorse|480p|720p|1080p|2160p|4k\b|\u751f\u56fe|\u751f\u89c6\u9891)/i;
+const MEDIA_MODEL_PREFIX = /^(sd|mj|dr|j|xinyao|seedream|seedance|kling|veo|sora|flux|wan|h3|minimax-h|jimeng|\u5373\u68a6)[-_.]/i;
+const CHAT_MODEL_PATTERN =
+  /(claude|gpt|gemini|deepseek|qwen|glm|kimi|moonshot|grok|llama|mistral|doubao|ernie|hunyuan|minimax|mimo|step|yi-|command|nova|o[134]-)/i;
+
+/**
+ * The XinGeAPI catalog mixes chat, image and video models in one list.
+ * Skill runs are text pipelines, so keep only chat models: drop anything
+ * with media markers, then keep known chat families. If no known chat
+ * family is present, fall back to the media-filtered list so the picker
+ * is never empty. The default model is pinned first.
+ */
+export function filterChatModels(models: readonly string[]): string[] {
+  const unique = [...new Set(models.map((m) => m.trim()).filter(Boolean))];
+  const nonMedia = unique.filter(
+    (m) => !MEDIA_MODEL_PATTERN.test(m) && !MEDIA_MODEL_PREFIX.test(m),
+  );
+  const chat = nonMedia.filter((m) => CHAT_MODEL_PATTERN.test(m));
+  const kept = chat.length ? chat : nonMedia;
+  return kept.sort((a, b) => {
+    const rank = (m: string) => (m === DEFAULT_CHAT_MODEL ? 0 : 1);
+    return rank(a) - rank(b) || a.localeCompare(b);
+  });
+}
+
 export async function fetchKeyStatus(fetchImpl?: FetchImpl): Promise<{ configured: boolean; models: string[] }> {
   return localRequest("/skill-center/key-status", undefined, fetchImpl);
 }
