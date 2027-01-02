@@ -205,7 +205,7 @@ token: string,
     while (run.status === "running" || run.status === "queued") {
       if (Date.now() > deadline) {
         throw new SkillCenterError("run_timeout", 0,
-          "生成超时（15 分钟），服务器可能还在跑，请稍后重试。");
+          "run_timeout");
       }
       await new Promise((resolve) => setTimeout(resolve, 5000));
       const polled = await request<{ run: RunResult }>(
@@ -214,7 +214,7 @@ token: string,
     }
     if (run.status === "failed") {
       throw new SkillCenterError(run.error || "execution_failed", 502,
-        "Skill 运行失败，请检查 API Key 与余额后重试。");
+        run.error || "execution_failed");
     }
     return run;
   }
@@ -329,4 +329,67 @@ export async function runShortDramaLocal(
     ...(input.model ? { model: input.model } : {}),
   }, fetchImpl);
   return data.run;
+}
+
+/** Launcher session: chosen suite/model/mode carried into the canvas. */
+export type SkillMode = "review" | "auto";
+export type SkillSession = {
+  suiteId: string; suiteName: string; model: string; mode: SkillMode;
+  projectId: string; createdAt: number;
+};
+const SESSION_KEY = "xinge.skillCenter.session.v1";
+export function storeSkillSession(session: SkillSession): void {
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { /* ignore */ }
+}
+export function loadSkillSession(projectId: string): SkillSession | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SESSION_KEY) || "null") as SkillSession | null;
+    return raw && raw.projectId === projectId ? raw : null;
+  } catch { return null; }
+}
+export function clearSkillSession(): void {
+  try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
+}
+
+/** Project title from the user's first content line (fallback: suite). */
+export function projectTitleFromText(text: string, fallback: string): string {
+  const line = text.split(/\r?\n/).map((s) => s.trim()).find(Boolean) || "";
+  const clean = line.replace(/^[#>*\-\s]+/, "").slice(0, 24);
+  return clean || fallback;
+}
+
+/**
+ * Run ONE pipeline step (server-side template, user's own key injected by
+ * the desktop main process when apiKey is empty) and poll with progress.
+ * Single-step requests avoid the five-step long run that timed out.
+ */
+export async function runSkillStep(
+  token: string,
+  input: { text: string; suiteId: string; step: string; previous: string; apiKey?: string; model?: string },
+  onProgress?: (run: RunResult) => void,
+): Promise<string> {
+  const created = await request<{ run: RunResult }>("/api/skills/short-drama/runs", {
+    method: "POST", token,
+    body: { input: {
+      text: input.text, suiteId: input.suiteId, onlyStep: input.step, previous: input.previous,
+      ...(input.apiKey ? { apiKey: input.apiKey } : {}),
+      ...(input.model ? { model: input.model } : {}),
+    } },
+  });
+  let run = created.run;
+  const deadline = Date.now() + 6 * 60_000;
+  while (run.status === "running" || run.status === "queued") {
+    if (Date.now() > deadline) throw new SkillCenterError("run_timeout", 0, "run_timeout");
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const polled = await request<{ run: RunResult }>(
+      `/api/skill-runs/${encodeURIComponent(run.id)}`, { token });
+    run = polled.run;
+    onProgress?.(run);
+  }
+  if (run.status === "failed") {
+    throw new SkillCenterError(run.error || "execution_failed", 502, run.error || "execution_failed");
+  }
+  const output = run.output?.stepOutputs?.[input.step] || "";
+  if (!output) throw new SkillCenterError("model_empty_output", 502, "model_empty_output");
+  return output;
 }

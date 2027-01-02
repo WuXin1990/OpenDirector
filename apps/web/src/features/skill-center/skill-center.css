@@ -246,3 +246,10 @@
 
 .cw-skill-center-grid { content-visibility: auto; contain-intrinsic-size: auto 320px; }
 .cw-skill-center input, .cw-skill-center textarea { text-rendering: optimizeSpeed; }
+.cw-skill-panel{position:fixed;top:0;right:0;bottom:0;width:min(420px,92vw);z-index:60;background:#14171f;color:#e8e6df;border-left:1px solid #2a2f3a;display:flex;flex-direction:column;box-shadow:-12px 0 32px rgba(0,0,0,.45)}
+.cw-skill-panel header{display:flex;justify-content:space-between;align-items:flex-start;padding:14px 16px;border-bottom:1px solid #2a2f3a}
+.cw-skill-panel header strong{display:block;font-size:15px}
+.cw-skill-panel header span{font-size:12px;color:#9aa3b2}
+.cw-skill-panel-body{padding:14px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+.cw-skill-panel-msg{background:#1d212b;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.6;margin:0}
+.cw-skill-panel textarea{width:100%;box-sizing:border-box;background:#1d212b;color:#e8e6df;border:1px solid #2a2f3a;border-radius:10px;padding:10px;font-size:13px;line-height:1.6}

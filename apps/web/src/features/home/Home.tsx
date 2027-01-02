@@ -16,6 +16,7 @@ import HomePage from "./HomePage";
 import { useBackendModels } from "../../backend/models";
 import { useTheme } from "../canvas/theme";
 import { SkillCenter } from "../skill-center/SkillCenter";
+import { storeSkillSession } from "../skill-center/api";
 // SettingsDialog is lazy here; without these imports Vite puts
 // settings.css in the CanvasWorkspace chunk and the home settings
 // dialog renders unstyled (no container, overlapping content).
@@ -199,6 +200,17 @@ export default function Home({ onEnter }: { onEnter: (entry: HomeEntry) => void 
         onClose={() => setSettingsOpen(false)} />
     </Suspense>
   )}
-  {skillOpen && <SkillCenter onClose={closeSkill} />}
+  {skillOpen && <SkillCenter onClose={closeSkill} onLaunch={async (launch) => {
+    const id = crypto.randomUUID();
+    storeSkillSession({ ...launch, projectId: id, createdAt: Date.now() });
+    setSkillOpen(false);
+    try {
+      await createWorkspaceProject(launch.suiteName, id);
+      const document = await openWorkspaceProject({ id });
+      window.history.replaceState(null, "", workspaceProjectPath(id));
+      primeInitialWorkspace(document);
+      onEnter("blank");
+    } catch (reason) { setError(errorMessage(reason)); }
+  }} />}
   </>;
 }

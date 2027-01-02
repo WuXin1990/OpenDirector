@@ -28,6 +28,7 @@ import {
   type RunResult,
   type SkillUser,
   type Suite,
+  type SkillMode,
   type SuiteCategory,
 } from "./api";
 import "./skill-center.css";
@@ -71,9 +72,10 @@ const SuiteGrid = memo(function SuiteGrid({ suites, entitlements, allUnlocked, s
   );
 });
 
-export const SkillCenter = memo(function SkillCenter({ onClose, onPlaceToCanvas }: {
+export const SkillCenter = memo(function SkillCenter({ onClose, onPlaceToCanvas, onLaunch }: {
   onClose: () => void;
   onPlaceToCanvas?: (title: string, text: string, index: number) => void;
+  onLaunch?: (launch: { suiteId: string; suiteName: string; model: string; mode: SkillMode }) => void;
 }) {
   const t = useT();
   const [token, setToken] = useState(loadStoredToken);
@@ -103,6 +105,7 @@ export const SkillCenter = memo(function SkillCenter({ onClose, onPlaceToCanvas 
   const redeemRef = useRef<HTMLInputElement>(null);
   const apiKeyRef = useRef<HTMLInputElement>(null);
   const [selectedModel, setSelectedModel] = useState("");
+  const [mode, setMode] = useState<SkillMode>("review");
   const [modelOpen, setModelOpen] = useState(false);
   const modelBoxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -298,6 +301,17 @@ export const SkillCenter = memo(function SkillCenter({ onClose, onPlaceToCanvas 
     } finally {
       setBusy("");
     }
+  };
+
+  const launch = () => {
+    setError("");
+    if (!token || !user) { setError(t("skillCenter.error.loginRequired")); return; }
+    if (!selectedUnlocked) { setError(t("skillCenter.error.suiteLocked")); return; }
+    const key = useManualKey || !savedKey.configured ? manualKey() : "";
+    if (!savedKey.configured && !key) { setError(t("skillCenter.error.apiKeyRequired")); return; }
+    if (key) storeApiKey(key);
+    onLaunch?.({ suiteId: selectedSuite, suiteName: selected?.name || selectedSuite,
+      model: selectedModel, mode });
   };
 
   const stepOutputs = run?.output?.stepOutputs || {};
@@ -507,13 +521,20 @@ export const SkillCenter = memo(function SkillCenter({ onClose, onPlaceToCanvas 
         </section>
 
         <section className="cw-skill-center-section">
-          <h3>{t("skillCenter.input")}</h3>
-          <textarea ref={inputRef} rows={7} placeholder={t("skillCenter.inputPlaceholder")}
-            aria-label={t("skillCenter.input")} />
-          <p className="cw-skill-center-hint">{t("skillCenter.runHint")}</p>
-          <button type="button" className="cw-skill-center-run" disabled={busy === "run"}
-            onClick={() => void startRun()}>
-            {busy === "run" ? t("skillCenter.running") : t("skillCenter.run")}
+          <h3>{t("skillCenter.mode")}</h3>
+          <div className="cw-skill-center-row" role="group" aria-label={t("skillCenter.mode")}>
+            <button type="button" aria-pressed={mode === "review"}
+              className={mode === "review" ? "is-active" : ""} onClick={() => setMode("review")}>
+              {t("skillCenter.modeReview")}
+            </button>
+            <button type="button" aria-pressed={mode === "auto"}
+              className={mode === "auto" ? "is-active" : ""} onClick={() => setMode("auto")}>
+              {t("skillCenter.modeAuto")}
+            </button>
+          </div>
+          <p className="cw-skill-center-hint">{t("skillCenter.launchHint")}</p>
+          <button type="button" className="cw-skill-center-run" onClick={launch}>
+            {t("skillCenter.launch")}
           </button>
         </section>
 
