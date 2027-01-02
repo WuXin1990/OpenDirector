@@ -264,7 +264,24 @@ export async function writeFileWithRetry(path, content, { attempts = 15, waitMs 
   }
 }
 
+
+// Electron patches fs so any path containing .asar is treated as an
+// archive: writing the staged resources/app.asar then fails with
+// "Invalid package <path>" (the real cause of every in-app update write
+// failure), and deleting a staged tree containing app.asar breaks too.
+// process.noAsar disables the shim; scope it to staging file work only.
+export async function withNoAsar(fn) {
+  const previous = process.noAsar;
+  process.noAsar = true;
+  try { return await fn(); }
+  finally { process.noAsar = previous; }
+}
+
 export async function extractZip(zipPath, destination, { onProgress = () => {} } = {}) {
+  return withNoAsar(() => extractZipInner(zipPath, destination, { onProgress }));
+}
+
+async function extractZipInner(zipPath, destination, { onProgress = () => {} } = {}) {
   const handle = await open(zipPath, 'r');
   try {
     const { size: fileSize } = await handle.stat();
@@ -524,15 +541,17 @@ export async function prepareInstall({
   // Keep only this version's staging; older staging/backups belong to a
   // version that is already running (or was abandoned) and only eat disk.
   await mkdir(updateRoot, { recursive: true });
-  for (const name of await readdir(updateRoot)) {
-    if (name !== pkg.version && name !== 'update.log') {
-      await rm(join(updateRoot, name), { recursive: true, force: true }).catch(() => {});
+  await withNoAsar(async () => {
+    for (const name of await readdir(updateRoot)) {
+      if (name !== pkg.version && name !== 'update.log') {
+        await rm(join(updateRoot, name), { recursive: true, force: true }).catch(() => {});
+      }
     }
-  }
+    await rm(stagedDir, { recursive: true, force: true }).catch(() => {});
+    await rm(backupDir, { recursive: true, force: true }).catch(() => {});
+  });
   // Keep a partial zip (.part) so a retry resumes instead of restarting a
   // ~340 MB download from zero; only staging/backup/marker are reset.
-  await rm(stagedDir, { recursive: true, force: true }).catch(() => {});
-  await rm(backupDir, { recursive: true, force: true }).catch(() => {});
   await rm(markerPath, { force: true }).catch(() => {});
   await mkdir(stagedDir, { recursive: true });
 

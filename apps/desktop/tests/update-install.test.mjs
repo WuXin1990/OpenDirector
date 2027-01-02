@@ -10,7 +10,7 @@ import { deflateRawSync } from "node:zlib";
 import { selectRelease } from "../src/update-feed.mjs";
 import {
   applyStagedUpdate, crc32, downloadToFile, extractZip, launchUpdater,
-  parseChecksum, prepareInstall, updaterScript, validateEntryName,
+  parseChecksum, prepareInstall, updaterScript, validateEntryName, withNoAsar,
 } from "../src/update-install.mjs";
 import { createUpdates } from "../src/updates.mjs";
 
@@ -465,4 +465,25 @@ test("createUpdates install flow: phases, restart plan, failure keeps manual dow
   assert.equal(refused.install.phase, "failed");
   assert.equal(refused.install.error, "unsupported");
   assert.equal(await readFile(join(appDir, EXE), "utf8"), "old exe");
+});
+
+test("extractZip stages resources/app.asar with the Electron asar fs shim disabled", async t => {
+  const root = await mkdtemp(join(tmpdir(), "xinge-asar-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const zipPath = join(root, "pkg.zip");
+  await writeFile(zipPath, makeZip([
+    { name: EXE, content: "exe-bytes" },
+    { name: "resources/app.asar", content: "asar-bytes-".repeat(64) },
+  ]));
+  const before = process.noAsar;
+  const names = await extractZip(zipPath, join(root, "out"));
+  assert.ok(names.includes("resources/app.asar"));
+  assert.equal(await readFile(join(root, "out", "resources", "app.asar"), "utf8"),
+    "asar-bytes-".repeat(64));
+  assert.equal(process.noAsar, before);
+  // The shim must be off while staging work runs, and restored after.
+  let seen;
+  await withNoAsar(async () => { seen = process.noAsar; });
+  assert.equal(seen, true);
+  assert.equal(process.noAsar, before);
 });
